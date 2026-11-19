@@ -2,19 +2,8 @@
 
 import { useCallback } from 'react';
 import apiClient from '@/lib/api-client';
+import { saveBlob } from '@/lib/blob-download';
 import toast from 'react-hot-toast';
-
-/** Blob を <a download> 経由でブラウザに保存させる共通処理。 */
-function triggerBlobDownload(blob: Blob, filename: string) {
-  const blobUrl = window.URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = blobUrl;
-  link.setAttribute('download', filename);
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.URL.revokeObjectURL(blobUrl);
-}
 
 export function useFileDownload() {
   const download = useCallback(
@@ -24,7 +13,7 @@ export function useFileDownload() {
           params,
           responseType: 'blob',
         });
-        triggerBlobDownload(new Blob([res.data]), filename);
+        saveBlob(new Blob([res.data]), filename);
         toast.success('ファイルをダウンロードしました');
       } catch {
         toast.error('ダウンロードに失敗しました');
@@ -39,7 +28,7 @@ export function useFileDownload() {
    */
   const downloadText = useCallback((content: string, filename: string, mimeType = 'text/csv') => {
     try {
-      triggerBlobDownload(new Blob([content], { type: mimeType }), filename);
+      saveBlob(new Blob([content], { type: mimeType }), filename);
       toast.success('ファイルをダウンロードしました');
     } catch {
       toast.error('ダウンロードに失敗しました');

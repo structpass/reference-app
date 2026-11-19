@@ -80,7 +80,7 @@ function WarehousesPageBody() {
   const fid = LOGICAL_FEATURE_IDS.WAREHOUSES;
 
   return (
-    <PageShell title="倉庫一覧" featureId="warehouses">
+    <PageShell title="倉庫一覧">
       <div className="sp-filter-offset mb-2">
         <FilterBar fields={filterFields} onFilterChange={handleFilterChange} />
       </div>

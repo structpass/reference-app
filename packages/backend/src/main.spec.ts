@@ -8,11 +8,13 @@ jest.mock('openid-client', () => ({
   randomState: jest.fn(),
   randomNonce: jest.fn(),
   buildAuthorizationUrl: jest.fn(),
+  buildEndSessionUrl: jest.fn(),
   authorizationCodeGrant: jest.fn(),
   fetchUserInfo: jest.fn(),
   allowInsecureRequests: Symbol('allowInsecureRequests'),
 }));
 
+import { Logger } from '@nestjs/common';
 import { validateEnv, applyTrustProxy } from './main';
 
 /**
@@ -141,6 +143,69 @@ describe('validateEnv (rete-auth-0010)', () => {
 });
 
 /**
+ * OIDC_POST_LOGOUT_REDIRECT_URI の起動時検証（d1369）。
+ *
+ * この値はログアウト時に IdP の end_session へ渡す戻り先で、遷移先を決める。任意設定なので
+ * 「未設定は通す」まま、値がある時だけ OIDC_FRONTEND_URL と同じ scheme / userinfo 検査を通す。
+ */
+describe('validateEnv OIDC_POST_LOGOUT_REDIRECT_URI (d1369)', () => {
+  const ORIGINAL_ENV = process.env;
+
+  beforeEach(() => {
+    process.env = {
+      ...ORIGINAL_ENV,
+      DATABASE_URL: 'postgres://localhost:5432/db',
+      JWT_SECRET: 'x'.repeat(40),
+      OIDC_ISSUER: 'http://localhost:3011',
+      OIDC_CLIENT_ID: 'reference',
+      OIDC_CLIENT_SECRET: 'reference-secret',
+      OIDC_REDIRECT_URI: 'http://localhost:3001/api/v1/auth/oidc/callback',
+      OIDC_FRONTEND_URL: 'http://localhost:3000',
+      NODE_ENV: 'development',
+    };
+    delete process.env.OIDC_POST_LOGOUT_REDIRECT_URI;
+  });
+
+  afterEach(() => {
+    process.env = ORIGINAL_ENV;
+  });
+
+  it('未設定 → 通過（任意・IdP の完了画面で終わる既定動作）', () => {
+    expect(() => validateEnv()).not.toThrow();
+  });
+
+  it('http URL → 通過', () => {
+    process.env.OIDC_POST_LOGOUT_REDIRECT_URI = 'http://localhost:3000/login';
+    expect(() => validateEnv()).not.toThrow();
+  });
+
+  it('https URL（サブパス付き）→ 通過', () => {
+    process.env.NODE_ENV = 'production';
+    process.env.OIDC_POST_LOGOUT_REDIRECT_URI = 'https://structpass.example.com/login';
+    expect(() => validateEnv()).not.toThrow();
+  });
+
+  it('javascript: scheme → throw', () => {
+    process.env.OIDC_POST_LOGOUT_REDIRECT_URI = 'javascript:alert(1)';
+    expect(() => validateEnv()).toThrow(
+      /OIDC_POST_LOGOUT_REDIRECT_URI must start with http:\/\/ or https:\/\//,
+    );
+  });
+
+  it('protocol-relative（//attacker.example） → throw', () => {
+    process.env.OIDC_POST_LOGOUT_REDIRECT_URI = '//attacker.example';
+    expect(() => validateEnv()).toThrow(
+      /OIDC_POST_LOGOUT_REDIRECT_URI must be an absolute http\(s\) URL/,
+    );
+  });
+
+  it('userinfo 付き（https://user@evil.com） → throw', () => {
+    process.env.OIDC_POST_LOGOUT_REDIRECT_URI = 'https://user@evil.com';
+    expect(() => validateEnv()).toThrow(/OIDC_POST_LOGOUT_REDIRECT_URI must not contain userinfo/);
+  });
+});
+
+/**
  * applyTrustProxy() の env ゲート（ref-0062）。
  *
  * criteria 3（true 固定・自由値非受理）が受け入れ基準の中心のため、`=== 'true'` 比較を
@@ -241,5 +306,41 @@ describe('validateEnv INTEGRATION_SERVICE_TOKEN (ref-0095)', () => {
   it('dev + 短い値 → 通過（最小長は本番のみ）', () => {
     process.env.INTEGRATION_SERVICE_TOKEN = 'short-token';
     expect(() => validateEnv()).not.toThrow();
+  });
+
+  // d1359: 本番で未設定のまま起動すると、受口が fail-closed で連携だけが黙って無効になる
+  // （Rete からの失効通知が 401 で縮退する）。起動は止めない（ref-0095）が、配線漏れを
+  // 起動時に見えるようにする。
+  it('本番 + 未設定 → 起動は通るが、受口が無効になる旨の警告を出す', () => {
+    process.env.NODE_ENV = 'production';
+    delete process.env.INTEGRATION_SERVICE_TOKEN;
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    expect(() => validateEnv()).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('INTEGRATION_SERVICE_TOKEN is not set'),
+    );
+  });
+
+  it('本番 + 設定済（32 文字以上）→ 警告を出さない', () => {
+    process.env.NODE_ENV = 'production';
+    process.env.INTEGRATION_SERVICE_TOKEN = 'a'.repeat(32);
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    expect(() => validateEnv()).not.toThrow();
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('INTEGRATION_SERVICE_TOKEN is not set'),
+    );
+  });
+
+  it('本番 + 空白のみ → 未設定として警告を出し、最小長では落とさない', () => {
+    process.env.NODE_ENV = 'production';
+    process.env.INTEGRATION_SERVICE_TOKEN = '   ';
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    expect(() => validateEnv()).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('INTEGRATION_SERVICE_TOKEN is not set'),
+    );
   });
 });

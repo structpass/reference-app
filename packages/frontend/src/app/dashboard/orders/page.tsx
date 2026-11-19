@@ -93,7 +93,7 @@ function OrdersPageBody() {
   const fid = LOGICAL_FEATURE_IDS.ORDERS;
 
   return (
-    <PageShell title="発注一覧" featureId="orders">
+    <PageShell title="発注一覧">
       <div className="sp-filter-offset mb-2">
         <FilterBar fields={filterFields} onFilterChange={handleFilterChange} />
       </div>

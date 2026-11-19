@@ -87,6 +87,7 @@
 - **JWT 認証 / 認可ガード**
 - **ローカルファイル書き込み** (`AnnouncementStorageService` — attachment 保存)
 - **rete (OIDC IdP)** — SSO 認証フロー（authorization code 交換 / JWKS 取得）。reference は rete とセット売りの RP（`docs/decisions/0006`）のため「止める側」。rete 停止時は SSO ログイン不可（callback は `/login?error=sso` に degrade、発行済み JWT cookie の既存セッションは満了まで有効）。
+  - **例外はログアウト**: ログアウト時の IdP セッション終了（end_session URL の組み立て）は「止めない側」として扱う。待ちは 5 秒で打ち切り、IdP 不達なら自前セッションの破棄だけでログアウトを成立させる（d1369・`docs/decisions/0047`）。
 
 ### 止めない側（fire-and-forget、失敗時は logger.error で痕跡のみ）
 
@@ -164,6 +165,13 @@ reference は rete(IdP) とセットで動く OIDC RP。以下を `REQUIRED_ENV_
 | `OIDC_CLIENT_SECRET` | RP の client_secret       | rete 側 `OIDC_REFERENCE_CLIENT_SECRET` と同一。`CHANGE_ME_` placeholder のままだと起動拒否 |
 | `OIDC_REDIRECT_URI`  | callback URL              | rete 側 redirect_uris に同値を登録                                                         |
 
+遷移先を決める env（値がある時は起動時に絶対 http(s)・userinfo 無しを検査する・rete-auth-0010 / d1369）:
+
+| env                             | 役割                          | 備考                                                                                                                                                      |
+| ------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OIDC_FRONTEND_URL`             | ログイン後の戻り先 origin     | production は必須（未設定は起動拒否）。設定時は絶対 http(s)・userinfo 無しを起動時に検査。dev は `CORS_ORIGIN` 先頭値へ fallback                          |
+| `OIDC_POST_LOGOUT_REDIRECT_URI` | ログアウト後に IdP から戻す先 | 任意（未設定は IdP の完了画面で終わる）。設定時は絶対 http(s)・userinfo 無しを起動時に検査（d1369）。rete 側 `post_logout_redirect_uris` に同値を登録する |
+
 - **cookie 署名鍵**: OIDC state cookie（`sp_oidc_state`）の署名は `JWT_SECRET` を流用し env を増やさない（`main.ts` の `cookieParser`）。
 - **`BOOTSTRAP_ADMIN_SUB`**（ref-0086 で用途拡張）: 初期管理者の sub（= rete `Account.id` = reference `User.oidcSub`）。**bootstrap（`prisma/bootstrap-admin.mjs`）用**で `REQUIRED_ENV_VARS` には含めない（server 起動には不要）。dev は固定 UUID 既定、譲渡・本番では両 repo を同一の新規 UUID に差し替える。本番の初期管理者は `prisma/bootstrap-admin.mjs`（SYS_ADMIN 1 名のみ・冪等・両順序対応）で作る。bootstrap は毎デプロイで SYS_ADMIN・有効を再付与するため、**初期管理者を交代・無効化する時は `.env.production` から `BOOTSTRAP_ADMIN_SUB` を除去する**（残したままだと UI で降格・無効化しても次のデプロイで復活する）。`prisma/seed.ts` は dev/demo 専用で `NODE_ENV=production` の時は無条件拒否する（ref-0086）。
 - **`BOOTSTRAP_ADMIN_EMAIL`**（ref-0086 新規）: bootstrap の初期管理者 email。`BOOTSTRAP_ADMIN_SUB` 指定時は必須（未設定なら bootstrap が明示エラーで終了）。既存ユーザーの email/name は上書きしない（SSO claim 由来の値を汚さない）。
@@ -176,6 +184,8 @@ reference は rete(IdP) とセットで動く OIDC RP。以下を `REQUIRED_ENV_
 | `INTEGRATION_SERVICE_TOKEN` | 機械認証の共有 credential（rete → reference） | secret 扱い。本番は 32 文字以上。未設定時は受口が fail-closed で常に拒否（連携だけ無効化）。`REQUIRED_ENV_VARS` には含めない（未設定でも起動は許す・受口側で無効化）。placeholder（`CHANGE_ME_`）のままは起動拒否。生成: `node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"`。token はログ・エラー応答・クライアント応答へ出さない。 |
 
 **credential ローテーション手順（ref-0095）**: ① 新しい値を `node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"` で生成 → ② reference 側の `INTEGRATION_SERVICE_TOKEN` を差し替えて再起動 → ③ rete 側（hom-0067）の同 env も差し替え（rete と reference は同一値を使う・片方だけ差し替えると連携が 401 で止まる）→ ④ 稼働確認（rete から ObjectType 一覧が取得できること）。短いダウンタイムを許容する場合は、両方同時に差し替える。連続稼働が必須の場合は値の二重化（旧/新の一時併存）を検討するが、本システムは単一 composite 前提のため同時差し替えで足りる。
+
+**本番の渡し方（d1359）**: 本番は `docker-compose.prod.yml` の backend `environment` が `INTEGRATION_SERVICE_TOKEN` を渡す。compose は列挙した変数しかコンテナへ渡さず、`.dockerignore` が `.env` を build context から外すため、`env_file` では補えない。渡し忘れると受口が fail-closed のまま（Rete からの入場券失効通知が 401）になり、起動も通ってしまうので、**本番で未設定なら起動時に警告を出す**（起動は止めない＝ref-0095 の設計）。配線が消えないよう `packages/backend/src/common/config/prod-compose-env.spec.ts` が compose の受け渡しを固定する。
 
 ### リバースプロキシ / レート制限 env（2026-08-02 追加）
 

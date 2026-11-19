@@ -134,6 +134,25 @@ describe('useCrudApi', () => {
       expect(result.current.fetchOneError).toBe(true);
     });
 
+    // d1374: 404 は「その id のものが無い」という答えで、失敗ではない。失敗として投げると
+    // 詳細画面が「読み込めませんでした＋再試行」を出し、押しても永久に戻らない。
+    it('404 は失敗ではなく null（不在）として返し、失敗の案内を出さないこと', async () => {
+      vi.mocked(apiClient.get).mockRejectedValue({
+        response: { status: 404, data: { error: { message: 'Not Found' } } },
+      });
+
+      const { result } = renderHook(() => useCrudApi('/test', 'テスト'));
+
+      let item: unknown = 'unset';
+      await act(async () => {
+        item = await result.current.fetchOne(999);
+      });
+
+      expect(item).toBeNull();
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(result.current.fetchOneError).toBe(false);
+    });
+
     // d600: 一覧（fetchAll）と詳細（fetchOne）を同じ画面で使う編集画面で、
     // 詳細だけの失敗が一覧側の表示を巻き込まないよう、失敗の状態を経路ごとに分ける。
     it('取得失敗は fetchOneError に立ち、fetchAll の loadError とは混ざらないこと', async () => {

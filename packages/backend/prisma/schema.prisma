@@ -89,6 +89,9 @@ model User {
   // 許可（true）状態のまま SSO ログインがメール一致で成功すると、その場で oidc_sub を
   // リンクして false へ消費する（なりすまし防止のため窓は許可〜次回ログインまで）。
   allowOidcLink       Boolean  @default(false) @map("allow_oidc_link")
+  // 入場券（自前 JWT）の世代。ログアウトの通知（d1282）で +1 し、古い世代の入場券を
+  // サーバー側で一括失効させる（jti を 1 枚ずつ列挙せずに済む）。0 から始まり単調増加。
+  sessionVersion      Int      @default(0) @map("session_version")
   lastLoginAt         DateTime? @map("last_login_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
@@ -416,8 +419,10 @@ model Receiving {
   creator   User           @relation("ReceivingCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   lines     ReceivingLine[]
 
-  // 倉庫で絞る一覧と件数（d1246）が順次走査にならないための index
-  @@index([warehouseId])
+  // 倉庫で絞る一覧と件数（d1246）が順次走査にならないための index。
+  // 既定の並び（created_at 降順）も同じ索引で賄う（d1372）。絞り込みだけの索引では、
+  // 1 ページ目を出すのにも倉庫に属する全行を読んで並べ替えることになる。
+  @@index([warehouseId, createdAt])
   @@map("receivings")
 }
 
@@ -463,8 +468,9 @@ model Shipment {
   creator   User          @relation("ShipmentCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   lines     ShipmentLine[]
 
-  // 倉庫で絞る一覧と件数（d1246）が順次走査にならないための index
-  @@index([warehouseId])
+  // 倉庫で絞る一覧と件数（d1246）が順次走査にならないための index。
+  // 既定の並び（created_at 降順）も同じ索引で賄う（d1372）。
+  @@index([warehouseId, createdAt])
   @@map("shipments")
 }
 
@@ -530,8 +536,9 @@ model Stocktaking {
   creator   User             @relation("StocktakingCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   items     StocktakingItem[]
 
-  // 倉庫で絞る一覧と件数（d1246）が順次走査にならないための index
-  @@index([warehouseId])
+  // 倉庫で絞る一覧と件数（d1246）が順次走査にならないための index。
+  // 既定の並び（created_at 降順）も同じ索引で賄う（d1372）。
+  @@index([warehouseId, createdAt])
   @@map("stocktakings")
 }
 
@@ -643,6 +650,9 @@ model OrderItem {
   product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
 
   @@unique([orderId, lineNo])
+  // 明細から品目を引く条件（記録の有無の絞り込み）が順次走査にならないための index（d1372）。
+  // 兄弟 3 表（receiving_lines / shipment_lines / stocktaking_items）と同じ形。
+  @@index([productId])
   @@map("order_items")
 }
 

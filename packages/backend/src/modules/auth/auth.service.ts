@@ -13,6 +13,13 @@ import { UserProfileResponseDto } from './dto/user-profile-response.dto';
 export interface JwtPayload {
   sub: string;
   jti: string;
+  /**
+   * 入場券の世代（d1282）。発行時の `users.session_version` を写し、jwt.strategy が
+   * DB の現在値と突き合わせる。ログアウトの通知（Rete から・Reference 自身から）で
+   * DB 側が +1 されると、この世代より古い入場券はサーバー側で一括失効する。
+   * 世代を持たない（この機能より前に発行された）入場券は 0 として扱う。
+   */
+  sver?: number;
 }
 
 @Injectable()
@@ -26,8 +33,13 @@ export class AuthService {
    * OIDC callback で確定した user に対し reference 自前の JWT を発行する。
    * 以降のリクエストはこの JWT/cookie で認可を回し、rete には都度問い合わせない（spec §3.1）。
    */
-  issueJwt(user: { id: string }): string {
-    const payload: JwtPayload = { sub: user.id, jti: randomUUID() };
+  issueJwt(user: { id: string; sessionVersion?: number }): string {
+    const payload: JwtPayload = {
+      sub: user.id,
+      jti: randomUUID(),
+      // 世代を持たない User 型（古い呼び出し）でも 0 で発行し、検査側と同じ基準に揃える。
+      sver: user.sessionVersion ?? 0,
+    };
     return this.jwtService.sign(payload);
   }
 

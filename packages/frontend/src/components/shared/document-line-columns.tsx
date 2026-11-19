@@ -39,6 +39,18 @@ interface PlannedActualLine {
 export function createPlannedActualQtyColumns<TLine extends PlannedActualLine>(
   isView: boolean,
 ): LineColumn<TLine>[] {
+  /**
+   * 行の写しに 1 項目だけ書き換えて返す。
+   *
+   * `{ ...line, plannedQty: … } as TLine` のようなキャストをしないのは、TLine が
+   * 「予定数量と実績数量を持つ」以上の形（品目・行番号など）を各画面で足しているため。
+   * 写しを作ってから代入すれば、TLine のまま型が通り、増えた項目を潰さない（d1373）。
+   */
+  const withField = (line: TLine, patch: Partial<PlannedActualLine>): TLine => {
+    const next = { ...line };
+    return Object.assign(next, patch);
+  };
+
   return [
     {
       key: 'plannedQty',
@@ -53,7 +65,7 @@ export function createPlannedActualQtyColumns<TLine extends PlannedActualLine>(
             min={1}
             value={line.plannedQty}
             onChange={(e) =>
-              onChange(index, { ...line, plannedQty: Number(e.target.value) || 0 } as TLine)
+              onChange(index, withField(line, { plannedQty: Number(e.target.value) || 0 }))
             }
           />
         ),
@@ -71,8 +83,9 @@ export function createPlannedActualQtyColumns<TLine extends PlannedActualLine>(
             min={0}
             value={line.actualQty ?? ''}
             onChange={(e) => {
+              // 空欄は「未入力」として undefined にする（0 と区別する）。
               const val = e.target.value === '' ? undefined : Number(e.target.value);
-              onChange(index, { ...line, actualQty: val } as TLine);
+              onChange(index, withField(line, { actualQty: val }));
             }}
           />
         ),

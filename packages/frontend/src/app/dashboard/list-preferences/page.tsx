@@ -91,7 +91,6 @@ function ListPreferencesPageBody() {
   return (
     <EditPageShell
       title="一覧設定（ページサイズ）"
-      featureId="system-parameters"
       compact
       actions={
         <Button

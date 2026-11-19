@@ -78,13 +78,13 @@ export function useListPage<T>(options: UseListPageOptions<T>) {
   const [customInitialized, setCustomInitialized] = useState(false);
   const [customLoadError, setCustomLoadError] = useState(false);
   /**
-   * 取得手順が一覧と一緒に返した、その画面固有の付帯情報（d931）。自由定義の台帳の一覧は、
+   * 取得手順が一覧と一緒に返した、その画面固有の付帯情報。自由定義の台帳の一覧は、
    * 明細と一緒に届いた台帳定義（項目定義・台帳名）を画面へ渡す。res を返さない取得手順では null。
    */
   const [customRes, setCustomRes] = useState<unknown>(null);
 
   /**
-   * 絞り込みの有無（d789）。0 件の案内を「まだ何も無い」と「条件に合う物が無い」で
+   * 絞り込みの有無。0 件の案内を「まだ何も無い」と「条件に合う物が無い」で
    * 言い分けるために画面へ渡す。空文字・undefined は絞り込みとして数えない
    * （FilterBar は未選択を undefined で流す）。
    */
@@ -102,9 +102,9 @@ export function useListPage<T>(options: UseListPageOptions<T>) {
   const { fetchAll } = crud;
 
   /**
-   * 差し替えた取得の世代（d832）。取得中に別の取得（絞り込み・頁送り・再試行）が始まったら、
+   * 差し替えた取得の世代。取得中に別の取得（絞り込み・頁送り・再試行）が始まったら、
    * 古い応答は捨てる。捨てないと、遅れて届いた前の条件の結果が今の表示を上書きする。
-   * 標準の一覧の世代は useCrudApi が持ち、古い応答はどちらの経路も届いた時に捨てる（d898）。
+   * 標準の一覧の世代は useCrudApi が持ち、古い応答はどちらの経路も届いた時に捨てる。
    */
   const generationRef = useRef(0);
 
@@ -146,7 +146,7 @@ export function useListPage<T>(options: UseListPageOptions<T>) {
   }, [load]);
 
   /**
-   * 取得失敗の表示からの再試行（d600）。同じ引数でも必ず取り直す。
+   * 取得失敗の表示からの再試行。同じ引数でも必ず取り直す。
    *
    * 失敗は 1 ページ目で最もよく起きるが、同じページを渡し直すだけでは load の依存が 1 つも
    * 変わらず再取得が走らないため、押しても失敗の表示が残った。引数を変えずに取得をやり直す
@@ -178,7 +178,8 @@ export function useListPage<T>(options: UseListPageOptions<T>) {
     loading: customFetch ? customLoading : crud.loading,
     initialized: customFetch ? customInitialized : crud.initialized,
     loadError: customFetch ? customLoadError : crud.loadError,
-    /** 取得手順が返した付帯情報（res を返す取得手順だけ）。初期値と失敗時は null */
+    /** 取得手順が返した付帯情報（res を返す取得手順だけ）。標準の一覧と初期値は null。
+     *  失敗時は直前の値を保つ（行・件数を消さない扱いに合わせる）。 */
     res: customFetch ? customRes : null,
     pagination,
     pageSizeOptions,

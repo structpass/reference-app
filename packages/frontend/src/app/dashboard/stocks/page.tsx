@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback } from 'react';
 import type { StockWithRelations } from '@struct-pass/shared';
 import { useListPage } from '@/hooks/use-list-page';
 import { useSelectOptions } from '@/hooks/use-select-options';
+import { mapWarehouse } from '@/components/shared/warehouse-field';
 import { useFileDownload } from '@/hooks/use-file-download';
 import { type FilterField } from '@/components/shared/filter-bar';
 import { type ColumnDef } from '@/components/shared/data-table';
@@ -97,13 +97,9 @@ function StocksPageBody() {
   });
   const { download } = useFileDownload();
 
-  const warehouseMapFn = useCallback(
-    (w: { id: number; name: string }) => ({ value: String(w.id), label: w.name }),
-    [],
-  );
   const { options: warehouseOptions } = useSelectOptions<{ id: number; name: string }>(
     '/warehouses',
-    warehouseMapFn,
+    mapWarehouse,
   );
 
   const filterFields: FilterField[] = [
@@ -132,7 +128,7 @@ function StocksPageBody() {
   };
 
   return (
-    <PageShell title="倉庫別在庫一覧" featureId="stocks">
+    <PageShell title="倉庫別在庫一覧">
       <div className="sp-filter-offset mb-2">
         <FilterBar fields={filterFields} onFilterChange={handleFilterChange} />
       </div>

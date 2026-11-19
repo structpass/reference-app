@@ -416,6 +416,87 @@ if (
   problems.push('test job must install Chromium for UI tooling');
 }
 
+// 9. 公開の候補ゲート（作る・公開する・後片付けする 3 ジョブ）が CI に残っていること（d1371）。
+//    3 ジョブは公開物の候補を作り、検証と配備を通った候補だけを公開し、最後に候補の参照を片付ける。
+//    どれか 1 つを丸ごと消しても、この検査と構造検査は緑のままだった（実測: publish_public_candidate を
+//    削除しても exit 0）。公開は「検証済みの候補だけを公開する」約束なので、ジョブの存在・順序（needs）・
+//    失敗時にも片付けること・下流が使う出力の宣言まで縛る。
+const PUBLIC_CANDIDATE_JOBS = {
+  prepare_public_candidate: {
+    needs: [],
+    outputs: ['candidate_sha', 'candidate_ref', 'public_base_sha', 'tooling_sha'],
+  },
+  publish_public_candidate: {
+    // 配備と確認（health / login_gate）まで通った候補だけを公開する。
+    needs: [
+      'prepare_public_candidate',
+      'test',
+      'migration-files',
+      'integration',
+      'e2e',
+      'deploy',
+      'health',
+      'login_gate',
+    ],
+    outputs: [],
+  },
+  cleanup_public_candidate: {
+    // 公開の成否に関わらず候補の参照を片付ける（失敗した回の残骸を残さない）。
+    needs: ['prepare_public_candidate', 'publish_public_candidate', 'cleanup'],
+    outputs: [],
+    alwaysRuns: true,
+  },
+};
+
+/** ジョブ本体の `needs:`（インライン形式と複数行のリスト形式の両方）を配列にする。 */
+function needsOf(jobText) {
+  const match = /^\s{4}needs:\s*(\[[\s\S]*?\]|[^\n]+)/m.exec(executedSurface(jobText));
+  if (match === null) return [];
+  return match[1]
+    .replace(/[[\]]/g, '')
+    .split(/[,\s]+/)
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+for (const [name, spec] of Object.entries(PUBLIC_CANDIDATE_JOBS)) {
+  const body = jobBody(name);
+  if (body === null) {
+    problems.push(`${WORKFLOW} に ${name} ジョブが無い（公開の候補ゲートが欠けている）`);
+    continue;
+  }
+  const needs = needsOf(body);
+  for (const required of spec.needs) {
+    if (!needs.includes(required)) {
+      problems.push(
+        `${WORKFLOW} の ${name} の needs に ${required} が無い（検証していない候補を公開できる・片付けの順序が崩れる）`,
+      );
+    }
+  }
+  if (spec.alwaysRuns && !/^\s{4}if:\s*always\(\)/m.test(executedSurface(body))) {
+    problems.push(`${WORKFLOW} の ${name} が always() で走らない（失敗した回の候補が片付かない）`);
+  }
+  for (const output of spec.outputs) {
+    if (!new RegExp(`^\\s{6}${output}:`, 'm').test(body)) {
+      problems.push(
+        `${WORKFLOW} の ${name} が出力 ${output} を宣言していない（下流が空の値で走る）`,
+      );
+    }
+  }
+}
+
+// 宣言した出力が誰にも使われていない状態を赤にする（d1371: source_sha が宣言だけ残っていた）。
+// 宣言そのものは `steps.<id>.outputs.<name>`、利用は `needs.<job>.outputs.<name>` なので区別できる。
+const prepareBody = jobBody('prepare_public_candidate') ?? '';
+for (const match of prepareBody.matchAll(/^\s{6}([a-z0-9_]+):\s*\$\{\{\s*steps\./gm)) {
+  const output = match[1];
+  if (!new RegExp(`needs\\.prepare_public_candidate\\.outputs\\.${output}\\b`).test(executed)) {
+    problems.push(
+      `${WORKFLOW} の prepare_public_candidate の出力 ${output} がどこからも使われていない（宣言だけ残っている）`,
+    );
+  }
+}
+
 if (problems.length > 0) {
   console.error('CI 配線の検査に失敗した:');
   for (const problem of problems) console.error(`  - ${problem}`);

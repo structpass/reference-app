@@ -5,7 +5,11 @@ import { Request, Response } from 'express';
 import { Public } from '../../../common/decorators';
 import { AuthService } from '../auth.service';
 import { UsersService } from '../../users/users.service';
-import { AUTH_COOKIE_NAME, getCookieOptions } from '../constants/cookie.constants';
+import {
+  AUTH_COOKIE_NAME,
+  ID_TOKEN_COOKIE_NAME,
+  getCookieOptions,
+} from '../constants/cookie.constants';
 import { OidcService } from './oidc.service';
 import { OIDC_STATE_COOKIE_NAME, getOidcStateCookieOptions } from './oidc-state.cookie';
 
@@ -218,6 +222,11 @@ export class OidcController {
       const user = await this.usersService.provisionFromOidc(claims);
       const accessToken = this.authService.issueJwt(user);
       res.cookie(AUTH_COOKIE_NAME, accessToken, getCookieOptions());
+      // d1282: ログアウトで Rete の SSO セッションも終わらせるための id_token_hint を退避する
+      // （自前 JWT と同じ寿命）。取れなかった時は cookie を置かない（ログアウトは自前分だけ）。
+      if (claims.idToken) {
+        res.cookie(ID_TOKEN_COOKIE_NAME, claims.idToken, getCookieOptions());
+      }
 
       // 戻り先決定:
       // 1) silent 成功 & returnUrl 保存済 → 元ページへ

@@ -74,7 +74,7 @@ function ShipmentsPageBody() {
   const fid = LOGICAL_FEATURE_IDS.SHIPMENTS;
 
   return (
-    <PageShell title="出荷一覧" featureId="shipments">
+    <PageShell title="出荷一覧">
       <div className="sp-filter-offset mb-2">
         <FilterBar fields={filterFields} onFilterChange={handleFilterChange} />
       </div>

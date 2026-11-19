@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { STATUS_LABELS, STATUS_VARIANTS, FEATURE_IDS } from '@/lib/constants';
+import { STATUS_LABELS, STATUS_VARIANTS } from '@/lib/constants';
 
 describe('constants', () => {
   describe('STATUS_LABELS', () => {
@@ -19,19 +19,6 @@ describe('constants', () => {
       expect(STATUS_VARIANTS.ACTIVE).toBe('success');
       expect(STATUS_VARIANTS.DRAFT).toBe('outline');
       expect(STATUS_VARIANTS.DISCONTINUED).toBe('destructive');
-    });
-  });
-
-  describe('FEATURE_IDS', () => {
-    it('全機能IDが定義されていること', () => {
-      expect(FEATURE_IDS.PRODUCT_LIST).toBe('A-1');
-      expect(FEATURE_IDS.RECEIVING).toBe('B-1');
-      expect(FEATURE_IDS.STOCKTAKING).toBe('C-1');
-      expect(FEATURE_IDS.ORDER).toBe('D-1');
-    });
-
-    it('21個のフィーチャーIDがあること', () => {
-      expect(Object.keys(FEATURE_IDS)).toHaveLength(21);
     });
   });
 });

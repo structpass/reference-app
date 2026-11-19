@@ -19,6 +19,8 @@ const USER_SELECT = {
   // ref-0066: SSO 連携状態（oidcLinked）と許可フラグの公開のため SELECT する（生値は mapper で bool 化）。
   oidcSub: true,
   allowOidcLink: true,
+  // d1282: 入場券の世代（JWT の sver と突き合わせて失効を判定する。DTO へは出さない）。
+  sessionVersion: true,
   lastLoginAt: true,
   createdAt: true,
   updatedAt: true,
@@ -193,6 +195,25 @@ export class UsersRepository {
       data,
       select: USER_SELECT,
     });
+  }
+
+  /**
+   * 入場券の世代を 1 進める（d1282・OIDC sub 指定）。外部（rete）からのログアウト通知は
+   * sub しか持たないため、sub から行を引き当てて進める。参照側（jwt.strategy）は入場券の
+   * `sver` と DB の世代を比べ、古い世代を弾く。
+   *
+   * `updateMany` で 1 文にするのは、読んでから書く形（check-then-act）にすると、同じ利用者の
+   * ログアウトが並行した時に片方の increment が失われるため。行が無い（未ログインの利用者・
+   * 既に削除済み）時は 0 を返し、呼び出し側はそれを「失効対象なし」として扱う。
+   *
+   * @returns 世代を進めた行数（0 または 1）
+   */
+  async bumpSessionVersionByOidcSub(oidcSub: string): Promise<number> {
+    const result = await this.prisma.user.updateMany({
+      where: { oidcSub },
+      data: { sessionVersion: { increment: 1 } },
+    });
+    return result.count;
   }
 
   /**

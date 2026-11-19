@@ -43,6 +43,7 @@ const mockPrisma = {
     count: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
     delete: jest.fn(),
   },
 };
@@ -231,6 +232,40 @@ describe('UsersRepository', () => {
 
       expect(result.outcome).toBe('updated');
       expect(mockTx.user.update).toHaveBeenCalledWith(expect.objectContaining({ data: {} }));
+    });
+  });
+
+  // d1282: 入場券の世代。ログアウトの通知（Rete から）は sub しか持たないため、sub から行を
+  // 引き当てて 1 文で世代を進める。読んでから書く形（check-then-act）にすると、同じ利用者の
+  // ログアウトが並行した時に片方の increment が失われる（d1368 で試験を追加）。
+  describe('bumpSessionVersionByOidcSub (d1282)', () => {
+    it('sub を条件に世代を 1 進め、進めた行数を返す', async () => {
+      mockPrisma.user.updateMany.mockResolvedValue({ count: 1 });
+
+      const updated = await repo.bumpSessionVersionByOidcSub('acc-1');
+
+      expect(updated).toBe(1);
+      expect(mockPrisma.user.updateMany).toHaveBeenCalledWith({
+        where: { oidcSub: 'acc-1' },
+        data: { sessionVersion: { increment: 1 } },
+      });
+    });
+
+    it('対象の行が無ければ 0 を返す（未ログイン・削除済みを失敗にしない）', async () => {
+      mockPrisma.user.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(repo.bumpSessionVersionByOidcSub('unknown')).resolves.toBe(0);
+    });
+
+    it('読んでから書く形にしない（同時のログアウトで increment が失われない）', async () => {
+      mockPrisma.user.updateMany.mockResolvedValue({ count: 1 });
+      mockPrisma.user.findUnique.mockResolvedValue(mockUserSelect);
+
+      await repo.bumpSessionVersionByOidcSub('acc-1');
+
+      // 事前の読み取りを挟むと、読んだ後に並行更新が入った時点で古い値に +1 することになる。
+      expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+      expect(mockPrisma.user.updateMany).toHaveBeenCalledTimes(1);
     });
   });
 

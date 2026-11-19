@@ -44,15 +44,29 @@ describe('AuthService', () => {
   });
 
   describe('issueJwt', () => {
-    it('{ sub, jti } payload で JWT を発行すること（username/role は載せない）', () => {
+    it('{ sub, jti, sver } payload で JWT を発行すること（username/role は載せない）', () => {
       mockJwtService.sign.mockReturnValue('jwt-token');
 
-      const token = service.issueJwt({ id: 'user-uuid-1' });
+      const token = service.issueJwt({ id: 'user-uuid-1', sessionVersion: 3 });
 
       expect(token).toBe('jwt-token');
       expect(mockJwtService.sign).toHaveBeenCalledWith({
         sub: 'user-uuid-1',
         jti: expect.any(String),
+        // d1282: 入場券の世代。ログアウトの通知で DB 側が進むと、この世代より古い入場券は弾かれる。
+        sver: 3,
+      });
+    });
+
+    it('世代を持たない User でも 0 で発行する（検査側と同じ基準に揃える）', () => {
+      mockJwtService.sign.mockReturnValue('jwt-token');
+
+      service.issueJwt({ id: 'user-uuid-1' });
+
+      expect(mockJwtService.sign).toHaveBeenCalledWith({
+        sub: 'user-uuid-1',
+        jti: expect.any(String),
+        sver: 0,
       });
     });
 

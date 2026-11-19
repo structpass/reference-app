@@ -46,6 +46,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException();
     }
 
+    // d1282: 入場券の世代を検査する。ログアウトの通知（Rete から・Reference 自身から）で
+    // DB の世代が +1 されると、それ以前に発行した入場券は「失効済み」として弾く。
+    // 世代を持たない古い入場券は 0 として扱う（機能導入前の発行分と互換）。
+    if ((payload.sver ?? 0) < user.sessionVersion) {
+      throw new UnauthorizedException('Token has been revoked');
+    }
+
     return {
       id: user.id,
       email: user.email,

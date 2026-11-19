@@ -23,7 +23,6 @@ function PermissionsPageBody() {
   return (
     <EditPageShell
       title="機能別権限設定"
-      featureId="permissions"
       compact
       actions={
         <Button

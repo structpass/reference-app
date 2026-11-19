@@ -79,6 +79,12 @@
 
 CI（`.github/workflows/deploy.yml` の `test` ジョブ）は両パッケージで `test:cov` を実行するため、**設定した床を下回ると CI が失敗します**。床は「目標」ではなく「実測の floor をロックして回帰だけを落とす」ratchet です（frontend の再設定の理由は [ADR 0024](../decisions/0024-vitest4-coverage-reefloor.md)）。したがって指標ごとに値が異なるのが正常で、全指標が同じ値である必要はありません。
 
+### 計測の実装（provider）
+
+床が効くのは、計測そのものが動いている時だけです。**backend は `jest.coverageProvider: "v8"`** を使います（d1370・[ADR 0048](../decisions/0048-backend-coverage-provider-v8.md)）。ts-jest の変換では babel 系の計測（istanbul）が入らず、`--coverage` が「All files 0/0」で成功して床が素通りしていました。v8 は Node 内蔵の計測で、変換器に依存しません。frontend は vitest の `coverage.provider: 'v8'`（既存）。
+
+床は実測の 1〜2pp 下に置きます（整数へ丸める。回帰だけを落とし、計測の揺れで落とさないため）。CI と手元は同じ Node 版（`.nvmrc`）で走らせます。**生成物（`coverage/`・`dist/`）は分母から外します**（製品コードではないため。入ると環境によって「何を測った数字か」が変わります）。
+
 ### なぜ 80% を目安にするか
 
 80% は**方針の目安**であり、設定に入っている床そのものではありません。床は実測に合わせて指標ごとに置きます。

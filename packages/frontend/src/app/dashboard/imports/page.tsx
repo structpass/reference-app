@@ -73,7 +73,7 @@ function ImportsPageBody() {
   }, [download, target, targetDef.templateFilename]);
 
   return (
-    <PageShell title="ファイル取込" featureId="file-import">
+    <PageShell title="ファイル取込">
       <Card>
         <CardContent className="space-y-6 p-6">
           {/* 1. 取込対象セレクタ */}

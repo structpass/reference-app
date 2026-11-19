@@ -12,3 +12,7 @@ coverage
 .vscode
 .idea
 *.log
+
+# UI 証跡（追跡外・build context に載せない・d1367）
+.ui-evidence/
+dev-ui-verify/

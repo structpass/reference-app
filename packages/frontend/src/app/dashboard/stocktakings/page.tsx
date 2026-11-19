@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Stocktaking } from '@struct-pass/shared';
 import { useListPage } from '@/hooks/use-list-page';
 import { useFileDownload } from '@/hooks/use-file-download';
 import { useDeleteConfirm } from '@/hooks/use-delete-confirm';
 import { useSelectOptions } from '@/hooks/use-select-options';
+import { mapWarehouse } from '@/components/shared/warehouse-field';
 import { type ColumnDef } from '@/components/shared/data-table';
 import { type FilterField } from '@/components/shared/filter-bar';
 import { PageShell } from '@/components/shared/page-shell';
@@ -94,13 +94,9 @@ function StocktakingsPageBody() {
   const { canCreate, canDelete } = usePermissions();
   const fid = LOGICAL_FEATURE_IDS.STOCKTAKINGS;
 
-  const warehouseMapFn = useCallback(
-    (w: { id: number; name: string }) => ({ value: String(w.id), label: w.name }),
-    [],
-  );
   const { options: warehouseOptions } = useSelectOptions<{ id: number; name: string }>(
     '/warehouses',
-    warehouseMapFn,
+    mapWarehouse,
   );
 
   const filterFields: FilterField[] = [
@@ -114,7 +110,7 @@ function StocktakingsPageBody() {
   ];
 
   return (
-    <PageShell title="棚卸一覧" featureId="stocktakings">
+    <PageShell title="棚卸一覧">
       <div className="sp-filter-offset mb-2">
         <FilterBar fields={filterFields} onFilterChange={handleFilterChange} />
       </div>

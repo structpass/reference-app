@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { Order, OrderItem, Supplier } from '@struct-pass/shared';
@@ -11,11 +11,11 @@ import {
   type StatusAction,
 } from '@/components/shared/document-form';
 import { LineItemsTable, type LineColumn } from '@/components/shared/line-items-table';
+import { createProductColumn } from '@/components/shared/document-line-columns';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
-import { ProductLineCell } from '@/components/shared/product-line-cell';
-import { useProductLineSelection } from '@/hooks/use-product-line-selection';
+import { useDocumentLines } from '@/hooks/use-document-lines';
 import { ProductSearchModal } from '@/components/shared/product-search-modal';
 import { useSelectOptions } from '@/hooks/use-select-options';
 import { useDocumentPage } from '@/hooks/use-document-page';
@@ -80,23 +80,6 @@ export function OrderForm({
   const { statusActions, transitioning } = useOrderStatusActions(doc);
 
   const today = todayISODate();
-  const [items, setItems] = useState<OrderItemData[]>(
-    defaultItems ??
-      doc?.items?.map((it) => ({
-        lineNo: it.lineNo,
-        productId: it.productId,
-        orderQty: it.orderQty,
-        unitPrice: it.unitPrice,
-      })) ?? [createEmptyItem(1)],
-  );
-
-  const {
-    productSearchOpen,
-    setProductSearchOpen,
-    openProductSearch,
-    handleProductSelect,
-    getProductDisplay,
-  } = useProductLineSelection(setItems, doc?.items);
 
   const {
     register,
@@ -123,11 +106,28 @@ export function OrderForm({
     },
   });
 
-  const supplierId = watch('supplierId');
+  const {
+    lines: items,
+    setLines: setItems,
+    productSearchOpen,
+    setProductSearchOpen,
+    openProductSearch,
+    handleProductSelect,
+    getProductDisplay,
+  } = useDocumentLines<OrderFormData, OrderItemData>({
+    setValue,
+    field: 'items',
+    initialLines: defaultItems ??
+      doc?.items?.map((it) => ({
+        lineNo: it.lineNo,
+        productId: it.productId,
+        orderQty: it.orderQty,
+        unitPrice: it.unitPrice,
+      })) ?? [createEmptyItem(1)],
+    existingLines: doc?.items,
+  });
 
-  useEffect(() => {
-    setValue('items', items);
-  }, [items, setValue]);
+  const supplierId = watch('supplierId');
 
   const handleFormSubmit = handleSubmit((data) => {
     onSubmit?.({ ...data, items });
@@ -139,19 +139,7 @@ export function OrderForm({
   );
 
   const lineColumns: LineColumn<OrderItemData>[] = [
-    {
-      key: 'productId',
-      label: '商品',
-      width: '35%',
-      render: (item, index) => (
-        <ProductLineCell
-          isView={isView}
-          productId={item.productId}
-          getProductDisplay={getProductDisplay}
-          onSearch={() => openProductSearch(index)}
-        />
-      ),
-    },
+    createProductColumn<OrderItemData>(isView, { getProductDisplay, openProductSearch }, '35%'),
     {
       key: 'orderQty',
       label: '発注数量',

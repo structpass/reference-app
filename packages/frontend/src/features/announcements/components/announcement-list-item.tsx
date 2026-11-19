@@ -5,6 +5,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Trash2 } from 'lucide-react';
 import type { AnnouncementListItem as Item } from '@struct-pass/shared';
 import { Button } from '@/components/ui/button';
+import { formatJstDate } from '../lib/date';
 
 interface AnnouncementListItemProps {
   item: Item;
@@ -14,18 +15,6 @@ interface AnnouncementListItemProps {
   canManage?: boolean;
   canReorder?: boolean;
   onDelete?: () => void;
-}
-
-function formatDate(isoString: string): string {
-  // d644: 閲覧者の端末の時計（タイムゾーン）に従わず、日本時間の日付で出す。
-  const jst = new Date(new Date(isoString).getTime() + 9 * 60 * 60 * 1000);
-  if (Number.isNaN(jst.getTime())) return isoString;
-  return jst.toLocaleDateString('ja-JP', {
-    timeZone: 'UTC',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
 }
 
 export function AnnouncementListItemRow({
@@ -85,7 +74,7 @@ export function AnnouncementListItemRow({
         onClick={onSelect}
         className="text-left text-xs text-[var(--sp-text-warm-mute)]"
       >
-        {formatDate(item.notifiedAt)}
+        {formatJstDate(item.notifiedAt)}
       </button>
       <div className="flex justify-center">
         {item.isImportant && (

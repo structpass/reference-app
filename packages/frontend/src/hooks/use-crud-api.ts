@@ -3,7 +3,7 @@
 import { useState, useCallback, useRef } from 'react';
 import type { PaginationMeta } from '@struct-pass/shared';
 import apiClient from '@/lib/api-client';
-import { extractErrorMessage } from '@/lib/error-utils';
+import { extractErrorMessage, isNotFoundError } from '@/lib/error-utils';
 import toast from 'react-hot-toast';
 
 interface FetchParams {
@@ -68,8 +68,14 @@ export function useCrudApi<T, TPayload = Record<string, unknown>>(
         setFetchOneError(false);
         return res.data.data;
       } catch (err) {
+        // 404 は「その id のものが無い」という答えで、失敗ではない（d1374）。
+        // null を返すと画面は「見つかりませんでした」を出す（再試行を出さない）。
+        if (isNotFoundError(err)) {
+          setFetchOneError(false);
+          return null;
+        }
         setFetchOneError(true);
-        // 読み取りの失敗は呼び元（useFetchOne）へ投げ、画面に「取得できなかった」を出す。
+        // 404 以外の失敗は呼び元（useFetchOne）へ投げ、画面に「取得できなかった」を出す。
         // ここで null に潰すと、useFetchOne は null を「見つからない」として扱うため、
         // 失敗が「見つかりませんでした」と嘘の案内になる（d600・d864）。
         toast.error(`${entityName}の取得に失敗しました`);

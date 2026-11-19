@@ -1,6 +1,5 @@
 'use client';
 
-import type { Warehouse } from '@struct-pass/shared';
 import type { SelectOption } from '@/hooks/use-select-options';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
@@ -12,8 +11,17 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-/** 倉庫マスタを選択肢へ変換する（伝票フォームで同じ値・同じ並びを使う）。 */
-export const mapWarehouse = (w: Warehouse) => ({ value: String(w.id), label: w.name });
+/**
+ * 倉庫マスタを選択肢へ変換する（伝票フォーム・一覧の絞り込みで同じ値・同じ並びを使う）。
+ *
+ * 引数は `Warehouse` そのものではなく「id と name を持つもの」にしてある。一覧画面は
+ * `/warehouses` の応答を必要最小限の形で受けており、DTO 型を要求すると呼び側で型を合わせる
+ * キャストが要る（d1373: 4 画面に同じ式が手書きされていた）。
+ */
+export const mapWarehouse = (w: { id: number; name: string }) => ({
+  value: String(w.id),
+  label: w.name,
+});
 
 interface WarehouseFieldProps {
   isView: boolean;

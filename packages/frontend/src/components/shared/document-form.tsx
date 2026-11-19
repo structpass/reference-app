@@ -34,9 +34,9 @@ interface DocumentFormProps {
    * トランザクション系では「受注登録/受注更新」など業務語を渡す。
    */
   submitLabel?: { create?: string; edit?: string };
-  /** form 要素に付与する id。EditPageShell の footer から `<Button form={formId}>` で submit するために使用 */
+  /** form 要素に付与する id。EditPageShell の上部アクション行から `<Button form={formId}>` で submit するために使用 */
   formId?: string;
-  /** form 内のアクションボタン群を非表示にする。EditPageShell footer に置き換えた場合に true */
+  /** form 内のアクションボタン群を非表示にする。EditPageShell の上部アクション行へ置き換えた場合に true */
   hideActions?: boolean;
 }
 

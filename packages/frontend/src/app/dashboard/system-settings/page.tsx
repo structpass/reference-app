@@ -58,7 +58,6 @@ function SystemSettingsPageBody() {
   return (
     <EditPageShell
       title="システム設定"
-      featureId="system-parameters"
       compact
       actions={
         <Button

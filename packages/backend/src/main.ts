@@ -17,6 +17,28 @@ const REQUIRED_ENV_VARS = [
   'OIDC_REDIRECT_URI',
 ];
 
+/**
+ * 外部へ遷移させる URL（OIDC の redirect 先）が、絶対 http(s) URL で userinfo を含まないことを検証する。
+ *
+ * 単純な `^https?://` 前方一致 regex は userinfo 偽装（https://user@evil.com）で host が別 origin に化ける
+ * 経路を素通りさせるため、WHATWG `new URL()` で parse して protocol と userinfo を見る（rete-auth-0010 item3）。
+ * 設定されている時だけ呼ぶ（未設定は呼び出し側の任意・必須判断に委ねる）。
+ */
+function assertRedirectableHttpUrl(name: string, value: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(`${name} must be an absolute http(s) URL (got: ${value}).`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`${name} must start with http:// or https:// (got: ${value}).`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`${name} must not contain userinfo (user:pass@host) (got: ${value}).`);
+  }
+}
+
 export function validateEnv(): void {
   const missing = REQUIRED_ENV_VARS.filter((key) => !process.env[key]);
   if (missing.length > 0) {
@@ -47,14 +69,24 @@ export function validateEnv(): void {
   // INTEGRATION_SERVICE_TOKEN（機械認証の共有 credential・ref-0095）。
   // 未設定時は起動を止めず、受口（ServiceTokenGuard）側が fail-closed で常に拒否する（criteria【3】の「無効化」）。
   // 値が入っている時だけ、本番は最小長を検査する（placeholder 検出は上記 PLACEHOLDER_SECRETS が担う）。
+  // 空白だけの値は「未設定」と同じ扱いにする（trim しないと最小長の検査で落ちるだけで、意図が伝わらない）。
+  const integrationToken = (process.env.INTEGRATION_SERVICE_TOKEN ?? '').trim();
   if (
     process.env.NODE_ENV === 'production' &&
-    (process.env.INTEGRATION_SERVICE_TOKEN?.length ?? 0) > 0 &&
-    (process.env.INTEGRATION_SERVICE_TOKEN?.length ?? 0) < 32
+    integrationToken.length > 0 &&
+    integrationToken.length < 32
   ) {
     throw new Error(
       'INTEGRATION_SERVICE_TOKEN must be at least 32 characters in production. ' +
         "Generate one with: node -e \"console.log(require('crypto').randomBytes(64).toString('hex'))\"",
+    );
+  }
+  // 本番で未設定なら、連携だけが黙って無効になる（Rete からの入場券失効通知は 401 で縮退する）。
+  // 起動は止めない（ref-0095 の設計）が、配線漏れを起動時に見えるようにする（d1359）。
+  if (process.env.NODE_ENV === 'production' && integrationToken.length === 0) {
+    new Logger('Bootstrap').warn(
+      'INTEGRATION_SERVICE_TOKEN is not set: the machine-auth receiver is disabled ' +
+        '(Rete integration calls are rejected with 401). Pass it through docker-compose.prod.yml.',
     );
   }
 
@@ -74,26 +106,18 @@ export function validateEnv(): void {
   // OIDC_FRONTEND_URL が設定されている場合は値を検証する（rete-auth-0010 item3）。
   // protocol-relative `//host`・scheme 無し・userinfo `user@evil.com`（redirect 先 host 偽装）など、
   // 設定ミスで off-origin redirect になる形を起動時に弾く（production/dev 問わず）。空（dev 未設定）は
-  // 上の production ガードに委ね、ここでは値がある時だけ検査する。単純な前方一致 regex は userinfo 混入を
-  // 見逃すため、WHATWG URL でパースして protocol と userinfo を検証する。
+  // 上の production ガードに委ね、ここでは値がある時だけ検査する。
   const frontendUrl = (process.env.OIDC_FRONTEND_URL ?? '').trim();
   if (frontendUrl.length > 0) {
-    let parsed: URL;
-    try {
-      parsed = new URL(frontendUrl);
-    } catch {
-      throw new Error(`OIDC_FRONTEND_URL must be an absolute http(s) URL (got: ${frontendUrl}).`);
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw new Error(
-        `OIDC_FRONTEND_URL must start with http:// or https:// (got: ${frontendUrl}).`,
-      );
-    }
-    if (parsed.username || parsed.password) {
-      throw new Error(
-        `OIDC_FRONTEND_URL must not contain userinfo (user:pass@host) (got: ${frontendUrl}).`,
-      );
-    }
+    assertRedirectableHttpUrl('OIDC_FRONTEND_URL', frontendUrl);
+  }
+
+  // OIDC_POST_LOGOUT_REDIRECT_URI（任意）は、ログアウトで IdP の end_session へ渡す戻り先になる。
+  // ここも遷移先を決める値なので、OIDC_FRONTEND_URL と同じ検査を起動時に通す（d1369）。
+  // 未設定は許す（IdP の完了画面で終わる既定動作）＝必須化はしない。
+  const postLogoutRedirect = (process.env.OIDC_POST_LOGOUT_REDIRECT_URI ?? '').trim();
+  if (postLogoutRedirect.length > 0) {
+    assertRedirectableHttpUrl('OIDC_POST_LOGOUT_REDIRECT_URI', postLogoutRedirect);
   }
 }
 

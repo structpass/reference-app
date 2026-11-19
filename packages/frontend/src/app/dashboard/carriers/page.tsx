@@ -77,7 +77,7 @@ function CarriersPageBody() {
   );
 
   return (
-    <PageShell title="運送会社一覧" featureId="carriers">
+    <PageShell title="運送会社一覧">
       <div className="sp-filter-offset mb-2">
         <FilterBar fields={filterFields} onFilterChange={handleFilterChange} />
       </div>

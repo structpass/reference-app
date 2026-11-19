@@ -1,14 +1,8 @@
 import type { ReactNode } from 'react';
-import type { FeatureId } from '@struct-pass/shared';
 import { PageHeader } from '@/components/shared/page-header';
 
 interface PageShellProps {
   title: string;
-  /**
-   * 旧: お気に入りトグル☆ボタン用。お気に入り廃止（dashboard-0002）に伴い現在は未使用。
-   * 54 ページが渡しているため呼び出し互換のため受理のみ（描画には影響しない）。
-   */
-  featureId?: FeatureId;
   actions?: ReactNode;
   children: ReactNode;
 }

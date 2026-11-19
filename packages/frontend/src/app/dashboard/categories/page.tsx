@@ -74,7 +74,7 @@ function CategoriesPageBody() {
   );
 
   return (
-    <PageShell title="カテゴリー一覧" featureId="categories">
+    <PageShell title="カテゴリー一覧">
       <div className="sp-filter-offset mb-2">
         <FilterBar fields={filterFields} onFilterChange={handleFilterChange} />
       </div>

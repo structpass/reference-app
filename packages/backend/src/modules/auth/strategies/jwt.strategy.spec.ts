@@ -96,6 +96,61 @@ describe('JwtStrategy', () => {
       expect(mockUsersService.findById).not.toHaveBeenCalled();
     });
 
+    // d1282: 入場券の世代（sver）と DB の session_version の突き合わせ。
+    // ログアウトの通知で DB 側が +1 されると、それ以前に発行した入場券は失効する。
+    it('入場券の世代が DB より古い場合、失効として UnauthorizedException をスローすること', async () => {
+      mockUsersService.findById.mockResolvedValue({
+        id: 'uuid-1',
+        name: 'admin',
+        email: 'admin@test.com',
+        role: 'SYS_ADMIN',
+        status: ActiveStatus.ACTIVE,
+        sessionVersion: 2,
+      });
+
+      await expect(strategy.validate({ sub: 'uuid-1', jti: 'old-jti', sver: 1 })).rejects.toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('入場券の世代が DB と同じなら通すこと', async () => {
+      mockUsersService.findById.mockResolvedValue({
+        id: 'uuid-1',
+        name: 'admin',
+        email: 'admin@test.com',
+        role: 'SYS_ADMIN',
+        status: ActiveStatus.ACTIVE,
+        sessionVersion: 2,
+      });
+
+      const result = await strategy.validate({ sub: 'uuid-1', jti: 'ok-jti', sver: 2 });
+
+      expect(result).toEqual({
+        id: 'uuid-1',
+        name: 'admin',
+        email: 'admin@test.com',
+        role: 'SYS_ADMIN',
+      });
+    });
+
+    it('世代を持たない古い入場券は 0 として扱い、DB が 0 なら通すこと（導入前の発行分と互換）', async () => {
+      mockUsersService.findById.mockResolvedValue({
+        id: 'uuid-1',
+        name: 'admin',
+        email: 'admin@test.com',
+        role: 'SYS_ADMIN',
+        status: ActiveStatus.ACTIVE,
+        sessionVersion: 0,
+      });
+
+      await expect(strategy.validate({ sub: 'uuid-1', jti: 'legacy-jti' })).resolves.toEqual({
+        id: 'uuid-1',
+        name: 'admin',
+        email: 'admin@test.com',
+        role: 'SYS_ADMIN',
+      });
+    });
+
     it('jtiがdenylistでrevokedでない場合、正常にユーザー情報を返すこと', async () => {
       mockTokenDenylistService.isRevoked.mockResolvedValue(false);
       mockUsersService.findById.mockResolvedValue({

@@ -10,6 +10,8 @@ export const makeUserEntity = makeBase<UserSelectPayload>({
   status: ActiveStatus.ACTIVE,
   oidcSub: null,
   allowOidcLink: false,
+  // d1282: 入場券の世代。既定は 0（未ログアウト）。
+  sessionVersion: 0,
   lastLoginAt: BASE_DATE,
   createdAt: BASE_DATE,
   updatedAt: BASE_DATE,

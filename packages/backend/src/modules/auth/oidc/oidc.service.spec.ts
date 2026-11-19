@@ -11,6 +11,7 @@ jest.mock('openid-client', () => ({
   randomState: jest.fn(),
   randomNonce: jest.fn(),
   buildAuthorizationUrl: jest.fn(),
+  buildEndSessionUrl: jest.fn(),
   authorizationCodeGrant: jest.fn(),
   fetchUserInfo: jest.fn(),
   allowInsecureRequests: Symbol('allowInsecureRequests'),
@@ -28,7 +29,7 @@ const ENV: Record<string, string> = {
  * constructor 後の discover → buildAuthRequest パスで参照するため、参照ごと beforeEach で貼り直す
  * ＝ref-0045。
  */
-let mockConfigService: { getOrThrow: jest.Mock };
+let mockConfigService: { getOrThrow: jest.Mock; get: jest.Mock };
 
 const fakeConfig = { __config: true } as unknown as Awaited<ReturnType<typeof client.discovery>>;
 
@@ -42,6 +43,7 @@ describe('OidcService', () => {
         if (value === undefined) throw new Error(`Missing ${key}`);
         return value;
       }),
+      get: jest.fn((key: string) => ENV[key]),
     };
     service = new OidcService(mockConfigService as any);
     (client.discovery as jest.Mock).mockResolvedValue(fakeConfig);
@@ -165,6 +167,108 @@ describe('OidcService', () => {
     });
   });
 
+  /**
+   * ログアウトの end_session 組み立て（d1282 / d1369）。
+   *
+   * d1369 の受入: 戻り先の設定値を検証し、応答の遷移先を http(s) に限り、IdP 不達時は
+   * 上限時間で打ち切って null を返す（ログアウト自体は呼び出し側で成立させる）。
+   */
+  describe('buildEndSessionUrl', () => {
+    const originalReturnTo = ENV.OIDC_POST_LOGOUT_REDIRECT_URI;
+
+    beforeEach(() => {
+      (client.buildEndSessionUrl as jest.Mock).mockReturnValue(
+        new URL('http://localhost:3011/api/v1/oidc/session/end?id_token_hint=t'),
+      );
+    });
+
+    afterEach(() => {
+      if (originalReturnTo === undefined) delete ENV.OIDC_POST_LOGOUT_REDIRECT_URI;
+      else ENV.OIDC_POST_LOGOUT_REDIRECT_URI = originalReturnTo;
+    });
+
+    it('id_token が空なら discovery も呼ばず null を返すこと', async () => {
+      await expect(service.buildEndSessionUrl('')).resolves.toBeNull();
+      expect(client.discovery).not.toHaveBeenCalled();
+    });
+
+    it('id_token_hint を渡して end_session URL を返すこと', async () => {
+      await expect(service.buildEndSessionUrl('id-token-value')).resolves.toBe(
+        'http://localhost:3011/api/v1/oidc/session/end?id_token_hint=t',
+      );
+      expect(client.buildEndSessionUrl).toHaveBeenCalledWith(
+        fakeConfig,
+        expect.objectContaining({ id_token_hint: 'id-token-value' }),
+      );
+    });
+
+    it('OIDC_POST_LOGOUT_REDIRECT_URI があれば post_logout_redirect_uri として渡すこと', async () => {
+      ENV.OIDC_POST_LOGOUT_REDIRECT_URI = 'https://structpass.example.com/login';
+
+      await service.buildEndSessionUrl('id-token-value');
+
+      expect(client.buildEndSessionUrl).toHaveBeenCalledWith(
+        fakeConfig,
+        expect.objectContaining({
+          post_logout_redirect_uri: 'https://structpass.example.com/login',
+        }),
+      );
+    });
+
+    it('OIDC_POST_LOGOUT_REDIRECT_URI が未設定なら post_logout_redirect_uri を付けないこと', async () => {
+      delete ENV.OIDC_POST_LOGOUT_REDIRECT_URI;
+
+      await service.buildEndSessionUrl('id-token-value');
+
+      expect(client.buildEndSessionUrl).toHaveBeenCalledWith(
+        fakeConfig,
+        expect.not.objectContaining({ post_logout_redirect_uri: expect.anything() }),
+      );
+    });
+
+    it('OIDC_POST_LOGOUT_REDIRECT_URI が http(s) でなければ戻り先を付けないこと（d1369）', async () => {
+      ENV.OIDC_POST_LOGOUT_REDIRECT_URI = 'javascript:alert(1)';
+
+      const result = await service.buildEndSessionUrl('id-token-value');
+
+      expect(client.buildEndSessionUrl).toHaveBeenCalledWith(
+        fakeConfig,
+        expect.not.objectContaining({ post_logout_redirect_uri: expect.anything() }),
+      );
+      expect(result).toBe('http://localhost:3011/api/v1/oidc/session/end?id_token_hint=t');
+    });
+
+    it('遷移先が http(s) でなければ null を返すこと（discovery 由来の値をそのまま遷移先にしない・d1369）', async () => {
+      (client.buildEndSessionUrl as jest.Mock).mockReturnValue(
+        new URL('javascript:alert(1)//end_session'),
+      );
+
+      await expect(service.buildEndSessionUrl('id-token-value')).resolves.toBeNull();
+    });
+
+    it('discovery 不達なら null を返し、ログアウトを止めないこと', async () => {
+      (client.discovery as jest.Mock).mockRejectedValue(new Error('rete down'));
+
+      await expect(service.buildEndSessionUrl('id-token-value')).resolves.toBeNull();
+    });
+
+    it('discovery が上限時間（5 秒）を超えて応答しなければ打ち切って null を返すこと（d1369）', async () => {
+      jest.useFakeTimers();
+      try {
+        // 応答しない discovery（IdP 不達で TCP が返らない状態）。
+        (client.discovery as jest.Mock).mockReturnValue(new Promise(() => {}));
+
+        const pending = service.buildEndSessionUrl('id-token-value');
+        await jest.advanceTimersByTimeAsync(5_000);
+
+        await expect(pending).resolves.toBeNull();
+        expect(client.buildEndSessionUrl).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+
   describe('handleCallback', () => {
     const checks = { state: 'state-xyz', nonce: 'nonce-xyz', codeVerifier: 'verifier-123' };
     const callbackUrl = new URL(
@@ -191,7 +295,13 @@ describe('OidcService', () => {
       const result = await service.handleCallback(callbackUrl, checks);
 
       expect(client.fetchUserInfo).toHaveBeenCalledWith(fakeConfig, 'at-123', 'acc-1');
-      expect(result).toEqual({ sub: 'acc-1', email: 'user@test.com', name: '山田 太郎' });
+      // d1282: ログアウトの end_session に使う id_token も返す（このモックでは未設定なので空文字）。
+      expect(result).toEqual({
+        sub: 'acc-1',
+        email: 'user@test.com',
+        name: '山田 太郎',
+        idToken: '',
+      });
     });
 
     it('authorizationCodeGrant に PKCE/state/nonce 検証パラメータを渡すこと', async () => {

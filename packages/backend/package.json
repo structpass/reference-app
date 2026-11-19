@@ -96,15 +96,18 @@
       "!**/*.dto.ts",
       "!**/index.ts",
       "!**/dto/index.ts",
-      "!**/__tests__/**"
+      "!**/__tests__/**",
+      "!**/coverage/**",
+      "!**/dist/**"
     ],
     "coverageDirectory": "../coverage",
+    "coverageProvider": "v8",
     "coverageThreshold": {
       "global": {
-        "branches": 77,
-        "functions": 73,
-        "lines": 86,
-        "statements": 86
+        "branches": 91,
+        "functions": 79,
+        "lines": 91,
+        "statements": 91
       }
     },
     "testEnvironment": "node",

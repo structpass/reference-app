@@ -3,6 +3,7 @@ import { JwtModule, JwtSignOptions } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
+import { AuthIntegrationController } from './auth.integration.controller';
 import { AuthService } from './auth.service';
 import { TokenDenylistService } from './services/token-denylist.service';
 import { TokenDenylistRepository } from './repositories/token-denylist.repository';
@@ -29,7 +30,7 @@ import { UsersModule } from '../users/users.module';
       inject: [ConfigService],
     }),
   ],
-  controllers: [AuthController, OidcController],
+  controllers: [AuthController, OidcController, AuthIntegrationController],
   providers: [TokenDenylistRepository, AuthService, TokenDenylistService, JwtStrategy, OidcService],
   exports: [AuthService, TokenDenylistService, JwtModule],
 })

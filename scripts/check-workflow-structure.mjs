@@ -234,6 +234,25 @@ for (const name of ['deploy', 'health']) {
   if (!/executionTimeout/.test(body)) problems.push(`${name} から SSM 実行期限が落ちている`);
 }
 
+// ログイン確認の待ちは、ジョブの時間上限より短く切ること（d1394）。
+// 同じ長さにすると、時間切れが「失敗」ではなく「打ち切り（cancelled）」になり、
+// 公開ジョブが skipped のままでも実行が赤で残らない（2026-11-19 の実行で実際に起きた）。
+if (jobs.includes('login_gate')) {
+  const body = jobBody('login_gate') ?? '';
+  const timeout = /^\s{4}timeout-minutes:\s*(\d+)\s*$/m.exec(body);
+  const wait = /seq\s+1\s+(\d+)/.exec(body);
+  if (!timeout) {
+    problems.push('login_gate に timeout-minutes が無い（待ちが無限になる）');
+  } else if (!wait) {
+    problems.push('login_gate の待ち回数（seq 1 N）を読めない（時間切れの扱いを確かめられない）');
+  } else if (Number(wait[1]) >= Number(timeout[1]) - 1) {
+    problems.push(
+      `login_gate の待ち ${wait[1]} 分がジョブ上限 ${timeout[1]} 分に対して長すぎる` +
+        '（時間切れが「打ち切り」になり、公開が飛ばされたことが赤で残らない）',
+    );
+  }
+}
+
 if (problems.length > 0) {
   console.error('CI ワークフローの構造検査に失敗した:');
   for (const problem of problems) console.error(`  - ${problem}`);

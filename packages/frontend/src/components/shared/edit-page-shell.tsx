@@ -1,16 +1,10 @@
 import type { ReactNode } from 'react';
-import type { FeatureId } from '@struct-pass/shared';
 import { PageHeader } from '@/components/shared/page-header';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 
 interface EditPageShellProps {
   title: string;
-  /**
-   * 旧: お気に入りトグル☆ボタン用。お気に入り廃止（dashboard-0002）に伴い現在は未使用。
-   * 呼び出し互換のため受理のみ（描画には影響しない）。
-   */
-  featureId?: FeatureId;
   actions: ReactNode;
   children: ReactNode;
   /** compact: action row の下罫線を消し、フォームに近づける（products pilot で使用） */

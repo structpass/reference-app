@@ -507,6 +507,153 @@ test('E2E の前提検査の回帰が CI から消えると赤くなる（d928�
   }
 });
 
+/**
+ * ジョブを丸ごと消す（jobs: 配下の 1 ブロックを、次のジョブの手前まで落とす）。
+ * 公開の候補ゲートは「ジョブごと消しても緑」だったので、その形を再現するために使う（d1371）。
+ */
+function dropJob(dir, name) {
+  rewrite(dir, WORKFLOW, (text) => {
+    const lines = text.split(/\r?\n/);
+    const start = lines.findIndex((l) => new RegExp(`^ {2}${name}:\\s*$`).test(l));
+    if (start === -1) return text;
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i++) {
+      if (/^ {2}[A-Za-z0-9_-]+:\s*$/.test(lines[i])) {
+        end = i;
+        break;
+      }
+    }
+    return [...lines.slice(0, start), ...lines.slice(end)].join('\n');
+  });
+}
+
+test('公開の候補ゲートのジョブを丸ごと消すと赤くなる（d1371）', () => {
+  // 3 ジョブ（作る・公開する・後片付けする）は、消しても他の検査が緑のままだった。
+  // 公開は「検証済みの候補だけを公開する」約束なので、ジョブの存在そのものを縛る。
+  for (const job of [
+    'prepare_public_candidate',
+    'publish_public_candidate',
+    'cleanup_public_candidate',
+  ]) {
+    const dir = makeFixture();
+    try {
+      dropJob(dir, job);
+      const { status, stderr } = runIn(dir);
+      assert.equal(status, 1, `${job} を丸ごと消したのに緑のまま`);
+      assert.match(stderr, new RegExp(`${job} ジョブが無い`), stderr);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+/**
+ * 指定したジョブの `needs:` から 1 件だけ外す（インライン形式と複数行のリスト形式の両方）。
+ * 本文の他の場所（`needs.<job>.result` など）は触らない。
+ */
+function dropNeed(dir, job, need) {
+  rewrite(dir, WORKFLOW, (text) => {
+    const lines = text.split(/\r?\n/);
+    const start = lines.findIndex((l) => new RegExp(`^ {2}${job}:\\s*$`).test(l));
+    if (start === -1) return text;
+    const needsAt = lines.findIndex((l, i) => i > start && /^\s{4}needs:/.test(l));
+    if (needsAt === -1) return text;
+    if (/\[/.test(lines[needsAt])) {
+      lines[needsAt] = lines[needsAt]
+        .replace(new RegExp(`\\s*${need}\\s*,?`), '')
+        .replace(/,\s*\]/, ']');
+      return lines.join('\n');
+    }
+    let end = needsAt + 1;
+    while (end < lines.length && !/^\s{4}[A-Za-z0-9_-]+:/.test(lines[end])) {
+      if (new RegExp(`^\\s+${need},?\\s*$`).test(lines[end])) {
+        lines[end] = `        # ${lines[end].trim()}`;
+        break;
+      }
+      end++;
+    }
+    return lines.join('\n');
+  });
+}
+
+test('公開の候補ゲートの順序（needs）を外すと赤くなる（d1371）', () => {
+  // 「未検証の候補を公開できる」「後片付けが公開より先に走る」形を作れないよう、needs まで見る。
+  const cases = [
+    {
+      job: 'publish_public_candidate',
+      needs: 'deploy',
+      symptom: /publish_public_candidate の needs に deploy が無い/,
+    },
+    {
+      job: 'cleanup_public_candidate',
+      needs: 'publish_public_candidate',
+      symptom: /cleanup_public_candidate の needs に publish_public_candidate が無い/,
+    },
+  ];
+  for (const { job, needs, symptom } of cases) {
+    const dir = makeFixture();
+    try {
+      dropNeed(dir, job, needs);
+      const { status, stderr } = runIn(dir);
+      assert.equal(status, 1, `${job} の needs から ${needs} を外したのに緑のまま`);
+      assert.match(stderr, symptom, stderr);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('後片付けが失敗時にも走らない形（always() の欠落）は赤くなる（d1371）', () => {
+  const dir = makeFixture();
+  try {
+    transformCiLines(
+      dir,
+      (line) => /^\s{4}if:\s*always\(\)\s*&&\s*github\.ref == 'refs\/heads\/main'$/.test(line),
+      () => "    if: github.ref == 'refs/heads/main'",
+    );
+    const { status, stderr } = runIn(dir);
+    assert.equal(status, 1, '後片付けが失敗時に走らない形でも緑のまま');
+    assert.match(stderr, /cleanup_public_candidate が always\(\) で走らない/, stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('候補ゲートの出力を宣言から消す・使われない出力を足すと赤くなる（d1371）', () => {
+  // 出力が消えると、下流は空の値で走る（公開も後片付けも別の対象を見る）。
+  {
+    const dir = makeFixture();
+    try {
+      transformCiLines(
+        dir,
+        (line) => /^\s{6}candidate_sha:/.test(line),
+        (line) => `      # ${line.trim()}`,
+      );
+      const { status, stderr } = runIn(dir);
+      assert.equal(status, 1, 'candidate_sha の宣言を消したのに緑のまま');
+      assert.match(stderr, /candidate_sha を宣言していない/, stderr);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  {
+    // 宣言だけして誰も使わない出力（実際に source_sha がそうなっていた）を赤にする。
+    const dir = makeFixture();
+    try {
+      transformCiLines(
+        dir,
+        (line) => /^\s{6}public_base_sha:/.test(line),
+        (line) => `${line}\n      unused_sha: \${{ steps.candidate.outputs.unused_sha }}`,
+      );
+      const { status, stderr } = runIn(dir);
+      assert.equal(status, 1, '使われない出力を足したのに緑のまま');
+      assert.match(stderr, /unused_sha がどこからも使われていない/, stderr);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test('この検査自身が CI の test ジョブで走っている（d1076）', () => {
   // 配線検査が有効かどうかは、この試験が CI で走って初めて分かる。実行行を消されても
   // 他の検査は緑のままだったので、型検査の試験（type-check.test.mjs）と同じ自己確認を置く。

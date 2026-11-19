@@ -34,6 +34,11 @@ describe('useFileDownload', () => {
       createObjectURL: vi.fn().mockReturnValue('blob:test'),
       revokeObjectURL: vi.fn(),
     });
+    // 共通の saveBlob は解放を次フレーム以降へ遅らせる。テストでは即時に呼ぶ。
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => {
+      cb();
+      return 0;
+    });
 
     const mockAnchor = {
       href: '',
@@ -74,6 +79,8 @@ describe('useFileDownload', () => {
     });
     expect(mockClick).toHaveBeenCalled();
     expect(mockSetAttribute).toHaveBeenCalledWith('download', 'stocks.csv');
+    // 共通の saveBlob 経由で URL が解放される（hook 側に即時 revoke を戻すと落ちる配線の固定）。
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test');
     expect(toast.success).toHaveBeenCalledWith('ファイルをダウンロードしました');
   });
 

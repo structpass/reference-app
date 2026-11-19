@@ -44,7 +44,7 @@ describe('AnnouncementListItemRow', () => {
     );
 
     expect(screen.getByText('夏期休業のお知らせ')).toBeInTheDocument();
-    // formatDate は ja-JP の toLocaleDateString（例: 2026/08/01）
+    // formatJstDate は ja-JP の toLocaleDateString（例: 2026/08/01）
     expect(screen.getByText(/2026\/08\/01/)).toBeInTheDocument();
 
     await user.click(screen.getByText('夏期休業のお知らせ'));

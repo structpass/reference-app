@@ -43,15 +43,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    let logoutUrl: string | null = null;
     try {
-      await apiClient.post('/auth/logout');
+      const res = await apiClient.post('/auth/logout');
+      // d1282: サーバーが Rete の end_session URL を返したら、そこへ移って SSO セッションも終わらせる。
+      // 返らない時（id_token 無し・IdP 不達）は従来どおり Rete のログイン画面へ移る。
+      const candidate = (res.data?.data as { logoutUrl?: string | null } | undefined)?.logoutUrl;
+      logoutUrl = typeof candidate === 'string' ? candidate : null;
     } catch {
       // Clear client state even if server call fails
     }
     resetColumnWidthsStore();
     setUser(null);
     toast.success('ログアウトしました');
-    window.location.href = RETE_LOGIN_URL;
+    // d1369: サーバー応答の遷移先も http(s) に限る（壊れた・想定外の値で危険スキームへ飛ばさない）。
+    window.location.href = resolveHttpUrl(logoutUrl, RETE_LOGIN_URL);
   }, []);
 
   return (

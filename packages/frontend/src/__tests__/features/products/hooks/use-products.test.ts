@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import { ProductStatus } from '@struct-pass/shared';
 import { useProducts } from '@/features/products/hooks/use-products';
+import { useFetchOne } from '@/hooks/use-fetch-one';
 import { makeProduct } from '@/__tests__/factories';
 
 vi.mock('@/lib/api-client', () => ({
@@ -51,18 +52,54 @@ describe('useProducts', () => {
       });
     });
 
-    it('エラー時にnullを返すこと', async () => {
-      vi.mocked(apiClient.get).mockRejectedValue(new Error('Not found'));
+    it('取得に失敗したら投げる（呼び元が「見つからない」と取り違えない）', async () => {
+      vi.mocked(apiClient.get).mockRejectedValue(new Error('503'));
 
       const { result } = renderHook(() => useProducts());
 
-      let product: unknown;
+      let error: unknown;
       await act(async () => {
-        product = await result.current.fetchProduct('999');
+        try {
+          await result.current.fetchProduct('999');
+        } catch (e) {
+          error = e;
+        }
+      });
+
+      // null を返すと useFetchOne が「見つからない」と扱い、失敗の表示と再試行が出ない
+      // （d600 の残り・useCrudApi と同じ契約）。
+      expect(error).toBeInstanceOf(Error);
+      expect(toast.error).toHaveBeenCalledWith('商品の取得に失敗しました');
+    });
+
+    // d1374: 削除済みの商品を開くと API は 404 を返す。これを失敗として投げると、
+    // 画面は「読み込めませんでした＋再試行」を出し、押しても永久に戻らない。
+    it('404 は失敗ではなく null（不在）として返し、失敗の案内を出さないこと', async () => {
+      vi.mocked(apiClient.get).mockRejectedValue({
+        response: { status: 404, data: { error: { message: 'Product not found' } } },
+      });
+
+      const { result } = renderHook(() => useProducts());
+
+      let product: unknown = 'unset';
+      await act(async () => {
+        product = await result.current.fetchProduct('deleted-1');
       });
 
       expect(product).toBeNull();
-      expect(toast.error).toHaveBeenCalledWith('商品の取得に失敗しました');
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('取得失敗は useFetchOne の失敗表示（loadError）になり、null の「見つからない」に潰れない', async () => {
+      vi.mocked(apiClient.get).mockRejectedValue(new Error('503'));
+
+      const { result } = renderHook(() => {
+        const { fetchProduct } = useProducts();
+        return useFetchOne(fetchProduct, '999');
+      });
+
+      await waitFor(() => expect(result.current.loadError).toBe(true));
+      expect(result.current.item).toBeNull();
     });
   });
 

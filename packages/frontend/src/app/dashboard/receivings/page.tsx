@@ -85,7 +85,7 @@ function ReceivingsPageBody() {
   const fid = LOGICAL_FEATURE_IDS.RECEIVINGS;
 
   return (
-    <PageShell title="入荷一覧" featureId="receivings">
+    <PageShell title="入荷一覧">
       <div className="sp-filter-offset mb-2">
         <FilterBar fields={filterFields} onFilterChange={handleFilterChange} />
       </div>

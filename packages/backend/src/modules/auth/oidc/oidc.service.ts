@@ -14,6 +14,11 @@ export interface OidcClaims {
   sub: string;
   email: string;
   name: string;
+  /**
+   * ログアウト（end_session）の `id_token_hint` に使う id_token（d1282）。
+   * 取得できなかった時は空文字（ログアウトは自前セッションの破棄だけになる）。
+   */
+  idToken: string;
 }
 
 export interface OidcAuthRequest {
@@ -42,6 +47,45 @@ export interface BuildAuthRequestOptions {
 
 // discovery 失敗直後の連打抑止 TTL（rete-auth-0006: DoS amplifier 対策）。
 const DISCOVERY_NEGATIVE_CACHE_TTL_MS = 5000;
+
+// ログアウト（end_session）の組み立てに許す待ち時間の上限（d1369）。
+// openid-client の HTTP timeout 既定は 30 秒で、IdP 不達時にログアウトが最大 30 秒止まる。
+// ログアウトは「必ず成立させる」操作なので、SSO セッション終了（end_session URL）は短く切って諦め、
+// 自前セッションの破棄＋フロント既定の遷移（Rete ログイン画面）へ落とす。
+// ログイン側（discovery / token 交換）の待ちはここでは変えない（遅い IdP でもログインは成立させる）。
+const END_SESSION_TIMEOUT_MS = 5000;
+
+/**
+ * promise に上限時間を付け、超過したら reject する。
+ * 元の promise は捨てずにハンドラを付けたままにする（遅れて reject しても unhandled rejection にしない）。
+ */
+function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`timeout after ${timeoutMs}ms`));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/** 遷移先として安全な絶対 http(s) URL か（`javascript:` 等を弾く・d1369）。 */
+function isHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
 @Injectable()
 export class OidcService {
@@ -147,6 +191,51 @@ export class OidcService {
   }
 
   /**
+   * ログアウト用の `end_session` URL を組み立てる（d1282）。
+   *
+   * Rete（IdP）の SSO セッションを終わらせないと、Reference のログイン画面を開いた瞬間に
+   * silent SSO で入り直せてしまう。`id_token_hint` はログイン時に受け取った id_token を使う。
+   * `post_logout_redirect_uri` は env（`OIDC_POST_LOGOUT_REDIRECT_URI`）がある時だけ付け、
+   * 無ければ provider の完了画面で終わる（Rete 側の登録が無い時に拒否されるのを避ける）。
+   *
+   * 失敗（discovery 不達など）は null を返す。呼び出し側は自前セッションの破棄だけを行い、
+   * フロントは従来どおり Rete のログイン画面へ移る（ログアウト自体は必ず成立させる）。
+   * 待ち時間は END_SESSION_TIMEOUT_MS で打ち切り、戻り先・遷移先は http(s) に限る（d1369）。
+   */
+  async buildEndSessionUrl(idToken: string): Promise<string | null> {
+    if (!idToken) return null;
+    try {
+      const config = await withDeadline(this.getConfig(), END_SESSION_TIMEOUT_MS);
+      // 戻り先（post_logout_redirect_uri）は起動時に main.ts が検証するが、service を単体で使う経路でも
+      // 危険スキームを IdP へ渡さないよう、ここでも http(s) だけを通す（多層防御）。
+      const configured = (
+        this.configService.get<string>('OIDC_POST_LOGOUT_REDIRECT_URI') ?? ''
+      ).trim();
+      const returnTo = configured.length > 0 && isHttpUrl(configured) ? configured : '';
+      if (configured.length > 0 && returnTo.length === 0) {
+        this.logger.warn('OIDC_POST_LOGOUT_REDIRECT_URI が http(s) でないため戻り先を付けない');
+      }
+      const url = client.buildEndSessionUrl(config, {
+        id_token_hint: idToken,
+        ...(returnTo ? { post_logout_redirect_uri: returnTo } : {}),
+      });
+      // 遷移先は discovery（IdP のメタデータ）由来なので、フロントの window.location.href へ渡す前に
+      // http(s) を確かめる（javascript: 等を遷移先にしない・d1369）。
+      if (!isHttpUrl(url.href)) {
+        this.logger.warn('OIDC end_session の遷移先が http(s) でないため使わない');
+        return null;
+      }
+      return url.href;
+    } catch (err) {
+      // discovery 不達・設定不備はログアウトを止めない（名前だけ残し、URL は返さない）。
+      this.logger.warn(
+        `OIDC end_session の組み立てに失敗: ${err instanceof Error ? err.name : 'UnknownError'}`,
+      );
+      return null;
+    }
+  }
+
+  /**
    * callback: code を token 交換し、profile claims（sub/email/name）を取り出す。
    * state / nonce / PKCE の整合は openid-client が検証する（不一致は throw）。
    *
@@ -190,6 +279,7 @@ export class OidcService {
     // name claim 欠落時は email を表示名に流用（spec §4.1）。
     const name =
       typeof userInfo.name === 'string' && userInfo.name.trim().length > 0 ? userInfo.name : email;
-    return { sub: claims.sub, email, name };
+    // d1282: ログアウトで Rete の end_session へ渡す id_token_hint。取れなくてもログインは成立させる。
+    return { sub: claims.sub, email, name, idToken: tokens.id_token ?? '' };
   }
 }

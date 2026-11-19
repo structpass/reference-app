@@ -84,7 +84,7 @@ function GroupsPageBody() {
   );
 
   return (
-    <PageShell title="グループ一覧" featureId="groups">
+    <PageShell title="グループ一覧">
       <div className="sp-filter-offset mb-2">
         <FilterBar fields={filterFields} onFilterChange={handleFilterChange} />
       </div>

@@ -281,6 +281,64 @@ describe('OidcController', () => {
   });
 
   describe('callback', () => {
+    // d1282: ログアウトで Rete の SSO セッションも終わらせるための id_token を cookie へ退避する。
+    it('callback 成功時に id_token を退避 cookie へ入れること（d1282）', async () => {
+      mockOidcService.handleCallback.mockResolvedValue({
+        sub: 'acc-1',
+        email: 'user@test.com',
+        name: 'user',
+        idToken: 'id-token-value',
+      });
+      mockUsersService.provisionFromOidc.mockResolvedValue({ id: 'u-1', role: 'admin' });
+      mockAuthService.issueJwt.mockReturnValue('jwt-abc');
+
+      const statePayload = JSON.stringify({
+        state: 'state-xyz',
+        nonce: 'nonce-xyz',
+        codeVerifier: 'verifier-123',
+      });
+      const req = makeMockRequest({
+        signedCookies: { [OIDC_STATE_COOKIE_NAME]: statePayload },
+        query: { code: 'code-abc', state: 'state-xyz' },
+      });
+      const res = makeMockResponse();
+
+      await controller.callback(req, res);
+
+      expect(res.cookie).toHaveBeenCalledWith('sp_id_token', 'id-token-value', expect.anything());
+    });
+
+    it('id_token が取れない時は退避 cookie を置かないこと（ログインは成立する・d1282）', async () => {
+      mockOidcService.handleCallback.mockResolvedValue({
+        sub: 'acc-1',
+        email: 'user@test.com',
+        name: 'user',
+        idToken: '',
+      });
+      mockUsersService.provisionFromOidc.mockResolvedValue({ id: 'u-1', role: 'admin' });
+      mockAuthService.issueJwt.mockReturnValue('jwt-abc');
+
+      const statePayload = JSON.stringify({
+        state: 'state-xyz',
+        nonce: 'nonce-xyz',
+        codeVerifier: 'verifier-123',
+      });
+      const req = makeMockRequest({
+        signedCookies: { [OIDC_STATE_COOKIE_NAME]: statePayload },
+        query: { code: 'code-abc', state: 'state-xyz' },
+      });
+      const res = makeMockResponse();
+
+      await controller.callback(req, res);
+
+      expect(res.cookie).not.toHaveBeenCalledWith(
+        'sp_id_token',
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(res.redirect).toHaveBeenCalledWith('http://localhost:3000/home');
+    });
+
     it('silent=true + returnUrl 保存済の cookie: code 交換 → user 取得 → JWT 発行 → returnUrl へ 302', async () => {
       mockOidcService.handleCallback.mockResolvedValue({
         sub: 'acc-1',

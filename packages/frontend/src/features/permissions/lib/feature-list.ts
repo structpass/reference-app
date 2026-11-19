@@ -6,12 +6,6 @@ import {
 } from '@struct-pass/shared';
 import { navCategories, type MatrixCategoryKey } from '@/components/layout/nav-config';
 
-export interface FeatureDefinition {
-  id: string;
-  name: string;
-  category: string;
-}
-
 export interface LogicalFeature {
   id: FeatureId | ObjectTypePermissionId;
   name: string;
@@ -143,37 +137,6 @@ export function buildLogicalFeatures(
     });
 
   return [...LOGICAL_FEATURES, ...dynamic];
-}
-
-// 旧APIとの互換用（24機能ID → 13論理機能）
-export const ALL_FEATURES: FeatureDefinition[] = [
-  { id: 'Z-1', name: 'ログイン', category: 'Z' },
-  { id: 'Z-2', name: 'メニュー', category: 'Z' },
-  { id: 'A-1', name: '商品一覧', category: 'A' },
-  { id: 'A-2', name: '商品登録', category: 'A' },
-  { id: 'A-3', name: '商品編集', category: 'A' },
-  { id: 'A-4', name: '倉庫一覧', category: 'A' },
-  { id: 'A-5', name: '倉庫登録', category: 'A' },
-  { id: 'A-6', name: '倉庫編集', category: 'A' },
-  { id: 'A-7', name: '運送会社一覧', category: 'A' },
-  { id: 'A-8', name: '運送会社登録', category: 'A' },
-  { id: 'A-9', name: '運送会社編集', category: 'A' },
-  { id: 'A-10', name: '機能別権限設定', category: 'A' },
-  { id: 'A-11', name: 'ユーザー一覧', category: 'A' },
-  { id: 'A-12', name: 'ユーザー登録', category: 'A' },
-  { id: 'A-13', name: 'グループ一覧', category: 'A' },
-  { id: 'A-14', name: 'グループ登録', category: 'A' },
-  { id: 'B-1', name: '入荷入力', category: 'B' },
-  { id: 'B-2', name: '出荷入力', category: 'B' },
-  { id: 'B-3', name: '入出荷一覧', category: 'B' },
-  { id: 'C-1', name: '棚卸入力', category: 'C' },
-  { id: 'C-2', name: '倉庫別在庫一覧', category: 'C' },
-  { id: 'C-3', name: '予測在庫一覧', category: 'C' },
-  { id: 'D-1', name: '発注入力', category: 'D' },
-];
-
-export function getFeaturesByCategory(categoryKey: string): FeatureDefinition[] {
-  return ALL_FEATURES.filter((f) => f.category === categoryKey);
 }
 
 export function getLogicalFeaturesByCategory(

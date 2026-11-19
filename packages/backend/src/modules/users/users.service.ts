@@ -28,6 +28,16 @@ export class UsersService {
     return this.repo.findById(id);
   }
 
+  /**
+   * 入場券の失効（d1282）: OIDC sub の利用者の世代（`session_version`）を +1 する。
+   * 外部（Rete）のログアウト通知から呼ぶ。行が無ければ 0（＝失効対象なし）を返す。
+   *
+   * 戻り値をそのまま返すのは、呼び出し側（受口）が「対象が居たか」を応答やログの判断に使えるため。
+   */
+  bumpSessionVersionByOidcSub(oidcSub: string): Promise<number> {
+    return this.repo.bumpSessionVersionByOidcSub(oidcSub);
+  }
+
   findByEmail(email: string): Promise<User | null> {
     return this.repo.findByEmail(email);
   }

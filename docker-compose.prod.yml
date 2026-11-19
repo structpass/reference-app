@@ -89,6 +89,13 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?OIDC_CLIENT_SECRET is required}
       OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:?OIDC_REDIRECT_URI is required}
       OIDC_FRONTEND_URL: ${OIDC_FRONTEND_URL:?OIDC_FRONTEND_URL is required}
+      # ログアウト後の戻り先（任意）。compose は列挙した変数しか渡さないため、未設定でも届くよう空既定で渡す。
+      # 値がある時は main.ts の validateEnv() が http(s) を検査する（d1369）。
+      OIDC_POST_LOGOUT_REDIRECT_URI: ${OIDC_POST_LOGOUT_REDIRECT_URI:-}
+      # Rete → reference の機械認証（入場券の失効通知・ref-0095）。compose は列挙した変数しか渡さず、
+      # .dockerignore が .env を build context から外すため、ここで渡さないと値が backend に届かない。
+      # 未設定でも起動は通る（受口が fail-closed で常に拒否＝連携だけ無効）。本番で未設定なら起動時に警告を出す。
+      INTEGRATION_SERVICE_TOKEN: ${INTEGRATION_SERVICE_TOKEN:-}
       # ref-0086: 本番の初期管理者 bootstrap（SYS_ADMIN・status=ACTIVE）用。SUB 未設定時は bootstrap は skip
       # （開発・既存本番のデプロイを壊さない）。SUB = rete Account.id = reference User.oidcSub。
       BOOTSTRAP_ADMIN_SUB: ${BOOTSTRAP_ADMIN_SUB:-}

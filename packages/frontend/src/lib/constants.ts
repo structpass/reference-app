@@ -34,31 +34,6 @@ export const STATUS_VARIANTS: Record<string, BadgeVariant> = {
   normal: 'success',
 };
 
-// 旧21機能ID（後方互換用）
-export const FEATURE_IDS = {
-  PRODUCT_LIST: 'A-1',
-  PRODUCT_CREATE: 'A-2',
-  PRODUCT_EDIT: 'A-3',
-  WAREHOUSE_LIST: 'A-4',
-  WAREHOUSE_CREATE: 'A-5',
-  WAREHOUSE_EDIT: 'A-6',
-  CARRIER_LIST: 'A-7',
-  CARRIER_CREATE: 'A-8',
-  CARRIER_EDIT: 'A-9',
-  PERMISSION_SETTINGS: 'A-10',
-  USER_LIST: 'A-11',
-  USER_CREATE: 'A-12',
-  GROUP_LIST: 'A-13',
-  GROUP_CREATE: 'A-14',
-  RECEIVING: 'B-1',
-  SHIPMENT: 'B-2',
-  SHIPPING_LIST: 'B-3',
-  STOCKTAKING: 'C-1',
-  STOCK_LIST: 'C-2',
-  FORECAST: 'C-3',
-  ORDER: 'D-1',
-} as const;
-
 // 16論理機能ID（画面が権限ゲートへ渡す ID の対応表）
 // shared FeatureId の UI 公開サブセット（全体は 18 件）。file-import / object-types は、
 // 各画面が権限 ID を直接参照するためここには含めない（取込は 'file-import'、台帳は固定 'object-types' と

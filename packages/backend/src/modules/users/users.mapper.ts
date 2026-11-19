@@ -16,6 +16,8 @@ export type UserSelectPayload = Prisma.UserGetPayload<{
     status: true;
     oidcSub: true;
     allowOidcLink: true;
+    // d1282: 入場券（自前 JWT）の世代。JWT 発行時に payload へ写して検査に使う（DTO へは出さない）。
+    sessionVersion: true;
     lastLoginAt: true;
     createdAt: true;
     updatedAt: true;
@@ -32,6 +34,7 @@ export type UserWithGroupsPayload = Prisma.UserGetPayload<{
     status: true;
     oidcSub: true;
     allowOidcLink: true;
+    sessionVersion: true;
     lastLoginAt: true;
     createdAt: true;
     updatedAt: true;

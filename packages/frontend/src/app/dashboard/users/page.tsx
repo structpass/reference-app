@@ -132,7 +132,7 @@ function UsersPageBody() {
   );
 
   return (
-    <PageShell title="ユーザー一覧" featureId="users">
+    <PageShell title="ユーザー一覧">
       <div className="sp-filter-offset mb-2">
         <FilterBar fields={filterFields} onFilterChange={handleFilterChange} />
       </div>

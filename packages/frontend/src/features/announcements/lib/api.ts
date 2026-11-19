@@ -1,4 +1,5 @@
 import apiClient from '@/lib/api-client';
+import { saveBlob } from '@/lib/blob-download';
 import type {
   AnnouncementResponse,
   AnnouncementListItem,
@@ -109,11 +110,13 @@ export async function deleteAttachment(
  * 添付ファイルを認証付き fetch (apiClient = axios) で取得し、
  * Blob 化したものをブラウザにダウンロードさせる。
  *
- * 背景: `<a href={...download}>` 直リンク方式は cross-site cookie が
- * `sameSite: 'strict'` 環境では送られず、Bearer ヘッダも付かないため認可失敗する。
- * apiClient 経由なら interceptor が Cookie / Bearer を付与してくれる。
+ * 背景: `<a href={...download}>` 直リンク方式では、認証に使う Cookie をブラウザ任せに
+ * なり（`sameSite` の制約で送られない場合がある）、401 の扱いも画面ごとに散らばる。
+ * apiClient 経由なら `withCredentials` で Cookie を送り、401 は共通の応答 interceptor が
+ * silent SSO へ寄せる（lib/api-client.ts）。
  *
- * memory cleanup: createObjectURL → revokeObjectURL を `requestAnimationFrame` 後に確実に行う。
+ * 保存の手順と後始末（click 例外時の解放保証・保存を妨げない遅延解放）は共通の
+ * saveBlob（lib/blob-download）が持つ。
  */
 export async function downloadAttachment(
   announcementId: number,
@@ -124,22 +127,5 @@ export async function downloadAttachment(
     `${BASE}/${announcementId}/attachments/${attachmentId}/download`,
     { responseType: 'blob' },
   );
-  const objectUrl = URL.createObjectURL(res.data);
-  try {
-    const a = document.createElement('a');
-    a.href = objectUrl;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  } finally {
-    // a.click() は同期だが、ブラウザの download 処理は次フレーム以降。
-    // 即時 revoke するとダウンロードが失敗するため次フレームで解放する。
-    // jsdom 等 rAF 非対応環境では setTimeout(0) で代替。
-    const defer =
-      typeof requestAnimationFrame !== 'undefined'
-        ? requestAnimationFrame
-        : (cb: () => void) => setTimeout(cb, 0);
-    defer(() => URL.revokeObjectURL(objectUrl));
-  }
+  saveBlob(res.data, fileName);
 }

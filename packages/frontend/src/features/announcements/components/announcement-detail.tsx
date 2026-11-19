@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Spinner } from '@/components/ui/spinner';
 import { Pencil } from 'lucide-react';
 import { fetchAnnouncement, fetchAnnouncementForManage } from '../lib/api';
+import { formatJstDate } from '../lib/date';
 import { MarkdownPreview } from './markdown-preview';
 import { AttachmentList } from './attachment-list';
 
@@ -15,18 +16,6 @@ interface AnnouncementDetailProps {
   canManage?: boolean;
   onEdit?: () => void;
   refreshKey?: number;
-}
-
-function formatDateOnly(isoString: string): string {
-  // d644: 閲覧者の端末の時計（タイムゾーン）に従わず、日本時間の日付で出す。
-  const jst = new Date(new Date(isoString).getTime() + 9 * 60 * 60 * 1000);
-  if (Number.isNaN(jst.getTime())) return isoString;
-  return jst.toLocaleDateString('ja-JP', {
-    timeZone: 'UTC',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
 }
 
 export function AnnouncementDetail({
@@ -85,7 +74,7 @@ export function AnnouncementDetail({
           )}
         </div>
         <p className="text-xs text-[var(--sp-text-warm-mute)]">
-          {formatDateOnly(detail.notifiedAt)}
+          {formatJstDate(detail.notifiedAt)}
           {detail.creator?.name && ` ${detail.creator.name}`}
         </p>
         <div className="flex items-center gap-4">

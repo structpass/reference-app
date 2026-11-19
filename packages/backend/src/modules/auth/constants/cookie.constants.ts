@@ -3,6 +3,16 @@ import type { CookieOptions } from 'express';
 export const AUTH_COOKIE_NAME = 'sp_access_token';
 
 /**
+ * ログアウトで IdP（Rete）の `end_session` へ渡す `id_token_hint` の退避先（d1282）。
+ *
+ * Rete の SSO セッションも終わらせないと、Reference のログイン画面を開いた瞬間に
+ * silent SSO で入り直せてしまう（＝ログアウトしたのに戻ってくる）。`id_token` は
+ * ログイン時の応答でしか手に入らないので、自前 JWT と同じ寿命で cookie に退避する。
+ * 中身は署名済みの JWT で、サーバーだけが読む（httpOnly・フロントへは出さない）。
+ */
+export const ID_TOKEN_COOKIE_NAME = 'sp_id_token';
+
+/**
  * Auth cookie options.
  *
  * 注意（staging 運用時）:

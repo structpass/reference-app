@@ -2,9 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   FEATURE_CATEGORIES,
   LOGICAL_FEATURES,
-  ALL_FEATURES,
   buildLogicalFeatures,
-  getFeaturesByCategory,
   getLogicalFeaturesByCategory,
 } from '@/features/permissions/lib/feature-list';
 import { buildMatrix } from '@/features/permissions/lib/use-permission-matrix';
@@ -212,35 +210,6 @@ describe('feature-list', () => {
       expect(features.some((feature) => feature.name === '商品' && feature.id !== 'products')).toBe(
         false,
       );
-    });
-  });
-
-  describe('ALL_FEATURES (旧 24 機能 ID 互換)', () => {
-    it('ALL_FEATURESが定義されていること', () => {
-      expect(ALL_FEATURES.length).toBeGreaterThanOrEqual(20);
-    });
-
-    it('各機能にid, name, categoryが存在すること', () => {
-      for (const feature of ALL_FEATURES) {
-        expect(feature.id).toBeTruthy();
-        expect(feature.name).toBeTruthy();
-        expect(feature.category).toBeTruthy();
-      }
-    });
-
-    it('getFeaturesByCategoryでカテゴリ別にフィルタできること', () => {
-      const zFeatures = getFeaturesByCategory('Z');
-      expect(zFeatures).toHaveLength(2);
-      expect(zFeatures.every((f) => f.category === 'Z')).toBe(true);
-    });
-
-    it('getFeaturesByCategoryで存在しないカテゴリは空配列を返すこと', () => {
-      expect(getFeaturesByCategory('X')).toEqual([]);
-    });
-
-    it('全機能のIDがユニークであること', () => {
-      const ids = ALL_FEATURES.map((f) => f.id);
-      expect(new Set(ids).size).toBe(ids.length);
     });
   });
 });

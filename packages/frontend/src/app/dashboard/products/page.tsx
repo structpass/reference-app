@@ -135,7 +135,7 @@ function ProductsPageBody() {
   );
 
   return (
-    <PageShell title="商品一覧" featureId="products">
+    <PageShell title="商品一覧">
       <div className="sp-filter-offset mb-2">
         <FilterBar fields={filterFields} onFilterChange={handleFilterChange} />
       </div>
