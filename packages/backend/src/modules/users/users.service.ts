@@ -11,6 +11,7 @@ import { UsersRepository } from './repositories/users.repository';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { FindUsersDto } from './dto/find-users.dto';
+import { UserResponseDto } from './dto/user-response.dto';
 import { toUserResponse, toUserWithGroupsResponse, UserSelectPayload } from './users.mapper';
 
 /** OIDC claims から JIT プロビジョニングする際の入力（auth/oidc の OidcClaims と structural に一致）。 */
@@ -26,6 +27,19 @@ export class UsersService {
 
   findById(id: string): Promise<User | null> {
     return this.repo.findById(id);
+  }
+
+  /**
+   * 公開用の利用者 1 人分（`UserResponseDto`・`userGroups` を持たない 10 項目）を引く。無ければ null。
+   *
+   * `/auth/me`（自セッションのプロフィール）は、利用者の作成・更新（`create` / `update`）が返すのと
+   * 同じ形を返す。写像を呼び出し側で数え直させず、利用者モジュールの mapper 1 か所に任せるための入口
+   * （規約 §1 DTO 境界。d1478: 以前は auth 側が 7 項目を手で組んでいたため、画面が型で読む
+   * `oidcLinked` / `allowOidcLink` / `lastLoginAt` が応答に無い状態を作れていた）。
+   */
+  async findProfileById(id: string): Promise<UserResponseDto | null> {
+    const user = await this.repo.findById(id);
+    return user ? toUserResponse(user) : null;
   }
 
   /**

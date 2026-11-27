@@ -44,6 +44,7 @@ function CategoriesPageBody() {
     meta,
     loading,
     loadError,
+    loadErrorRateLimited,
     initialized,
     pagination,
     pageSizeOptions,
@@ -92,6 +93,7 @@ function CategoriesPageBody() {
         initialized={initialized}
         loading={loading}
         loadError={loadError}
+        loadErrorRateLimited={loadErrorRateLimited}
         onRetry={retryLoad}
         meta={meta}
         onPageChange={pagination.setPage}

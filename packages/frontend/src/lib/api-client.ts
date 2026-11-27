@@ -1,5 +1,8 @@
 import axios from 'axios';
+import toast from 'react-hot-toast';
 import { resolveHttpUrl } from '@/lib/url-guard';
+import { RATE_LIMIT_MESSAGE } from '@/lib/rate-limit-message';
+import { clearReadCacheEntries } from '@/lib/read-cache-store';
 
 // v2-420: ビルド時 env の汚染で javascript: 等の危険スキームが遷移先へ焼き込まれるのを防ぐ。
 // この値は次の2経路でクライアントへ渡るため、入口で http(s) を検証する（url-guard.ts）。
@@ -13,6 +16,18 @@ const apiClient = axios.create({
   },
   withCredentials: true,
 });
+
+/**
+ * 429（レート制限）の案内を出した時刻（d1418）。
+ *
+ * 画面を続けて開くと、同じ 429 が複数の要求で同時に返る。1 回ごとに出すと画面が
+ * 通知で埋まるため、短い間隔で重なった分は 1 回にまとめる。
+ */
+let lastRateLimitNoticeAt = 0;
+const RATE_LIMIT_NOTICE_INTERVAL_MS = 5000;
+
+// 429 の案内の文言は rate-limit-message を単一ソースにする（失敗表示と toast で同じ言葉）。
+export { RATE_LIMIT_MESSAGE };
 
 /**
  * 401 応答時のリダイレクト先 URL を組み立てる。
@@ -84,6 +99,16 @@ export function shouldSkipSilentLogin(errorConfigUrl: string | undefined): boole
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    // d1418: 429 は「待てば直る」。理由を画面へ出さないと、一覧の失敗表示
+    // （「一覧の取得に失敗しました。」）だけになり、再試行を押しても同じ結果が返る間は
+    // 何をすればよいか分からない。
+    if (error.response?.status === 429) {
+      const now = Date.now();
+      if (now - lastRateLimitNoticeAt > RATE_LIMIT_NOTICE_INTERVAL_MS) {
+        lastRateLimitNoticeAt = now;
+        toast.error(RATE_LIMIT_MESSAGE);
+      }
+    }
     if (error.response?.status === 401) {
       if (typeof window === 'undefined') {
         return Promise.reject(error);
@@ -102,6 +127,10 @@ apiClient.interceptors.response.use(
       if (shouldSkipSilentLogin(error.config?.url)) {
         return Promise.reject(error);
       }
+      // d1468: セッションが切れた（401）時点で、読み取りの控えを全部捨てる。
+      // この後 silent-login で入り直すが、控えを残すと前の利用者の権限・設定を寿命内
+      // （認証・権限は 30 秒）読み戻す。捨てるのは silent-login の開始前（同じ全画面遷移の前）。
+      clearReadCacheEntries();
       // path + search + hash を全て含める。hash は fragment（アンカー）で、silent SSO 成功後に
       // 元ページのアンカー位置へ復帰するために必要（c2: UX 改善）。backend は decode 済みリテラル
       // `#` を受け取り、安全性は Location fragment が HTML 非反映な点に依拠する（rete-auth-0009 L-3）。

@@ -46,16 +46,19 @@ vi.mock('@/contexts/permissions-provider', () => ({
   }),
 }));
 
-const { createObjectTypeMock, updateObjectTypeMock, fetchObjectTypeByKeyMock } = vi.hoisted(() => ({
-  createObjectTypeMock: vi.fn(),
-  updateObjectTypeMock: vi.fn(),
-  fetchObjectTypeByKeyMock: vi.fn(),
-}));
+const { createObjectTypeMock, updateObjectTypeMock, fetchObjectTypeByKeyStrictMock } = vi.hoisted(
+  () => ({
+    createObjectTypeMock: vi.fn(),
+    updateObjectTypeMock: vi.fn(),
+    fetchObjectTypeByKeyStrictMock: vi.fn(),
+  }),
+);
 
 vi.mock('@/features/custom-ledger/lib/api', () => ({
   createObjectType: createObjectTypeMock,
   updateObjectType: updateObjectTypeMock,
-  fetchObjectTypeByKey: fetchObjectTypeByKeyMock,
+  // 編集画面は不在と取得失敗を分ける厳格取得を使う（d1469）。
+  fetchObjectTypeByKeyStrict: fetchObjectTypeByKeyStrictMock,
   fetchObjectTypesStrict: vi.fn(() => Promise.resolve([])),
 }));
 
@@ -100,7 +103,7 @@ describe('ObjectType 保存後の左メニュー再取得通知（v2-273）', ()
     refreshMock.mockClear();
     createObjectTypeMock.mockReset();
     updateObjectTypeMock.mockReset();
-    fetchObjectTypeByKeyMock.mockReset();
+    fetchObjectTypeByKeyStrictMock.mockReset();
   });
 
   it('台帳の作成に成功すると catalog の再取得通知と権限の取り直しを行い、一覧へ戻ること', async () => {
@@ -147,7 +150,7 @@ describe('ObjectType 保存後の左メニュー再取得通知（v2-273）', ()
     const user = userEvent.setup();
     const invalidated = vi.fn();
     const unsubscribe = subscribeObjectTypeCatalog(invalidated);
-    fetchObjectTypeByKeyMock.mockResolvedValue(objectTypeResponse);
+    fetchObjectTypeByKeyStrictMock.mockResolvedValue({ status: 'ok', type: objectTypeResponse });
     updateObjectTypeMock.mockResolvedValue({ ...objectTypeResponse, name: '改名した台帳' });
     // params は use() が解決するまで suspend するため、安定した Promise を Suspense 配下で渡し、
     // 解決（＝fallback から本体への差し替え）まで act 内で待つ。

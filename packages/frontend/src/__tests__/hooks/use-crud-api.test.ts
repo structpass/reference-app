@@ -62,6 +62,27 @@ describe('useCrudApi', () => {
       });
 
       expect(toast.error).toHaveBeenCalledWith('テスト一覧の取得に失敗しました');
+      expect(result.current.loadErrorRateLimited).toBe(false);
+    });
+
+    it('429 は通知を重ねないが、429 の後に起きた別の失敗は通知する（d1519）', async () => {
+      // 429 は api-client が「待てば直る」案内を出すので、同じ失敗に通知を重ねない。
+      const rateLimited = { response: { status: 429 } };
+      vi.mocked(apiClient.get).mockRejectedValueOnce(rateLimited);
+      const { result } = renderHook(() => useCrudApi('/test', 'テスト'));
+      await act(async () => {
+        await result.current.fetchAll();
+      });
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(result.current.loadErrorRateLimited).toBe(true);
+
+      // 429 の直後（60 秒以内）でも、500 は本来の失敗として通知する。
+      vi.mocked(apiClient.get).mockRejectedValueOnce({ response: { status: 500 } });
+      await act(async () => {
+        await result.current.fetchAll();
+      });
+      expect(toast.error).toHaveBeenCalledWith('テスト一覧の取得に失敗しました');
+      expect(result.current.loadErrorRateLimited).toBe(false);
     });
 
     // d600: 取得に失敗しても items は空のままなので、loadError を立てないと

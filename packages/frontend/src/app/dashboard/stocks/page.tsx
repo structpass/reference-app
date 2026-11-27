@@ -83,6 +83,7 @@ function StocksPageBody() {
     meta,
     loading,
     loadError,
+    loadErrorRateLimited,
     initialized,
     pagination,
     pageSizeOptions,
@@ -142,6 +143,7 @@ function StocksPageBody() {
         initialized={initialized}
         loading={loading}
         loadError={loadError}
+        loadErrorRateLimited={loadErrorRateLimited}
         onRetry={retryLoad}
         meta={meta}
         onPageChange={pagination.setPage}

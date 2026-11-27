@@ -7,6 +7,7 @@ import apiClient from '@/lib/api-client';
 import { resetColumnWidthsStore } from '@/features/user-table-column-widths';
 import toast from 'react-hot-toast';
 import { resolveHttpUrl } from '@/lib/url-guard';
+import { cachedGet, invalidateReadCache } from '@/lib/read-cache';
 
 // identity SoT は rete (OIDC IdP)。ログアウト後は reference 側の /login（自動SSO再開があるため
 // rete のセッションが生きていると即再ログインされてしまう）を経由せず、rete 自身のログイン画面へ
@@ -18,15 +19,23 @@ const DEFAULT_RETE_URL = 'http://localhost:3010';
 const RETE_URL = resolveHttpUrl(process.env.NEXT_PUBLIC_RETE_URL, DEFAULT_RETE_URL);
 const RETE_LOGIN_URL = `${RETE_URL}/login`;
 
+/** `/auth/me` の控えの寿命（d1434）。画面を移るたびに取り直さないための短い寿命。 */
+const ME_CACHE_TTL_MS = 30_000;
+const ME_CACHE_KEY = 'auth:me';
+
+/** `/auth/me` の応答（`{ success, data }`）。 */
+interface MeResponse {
+  data: User;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     // Always try to fetch current user via cookie-based auth
-    apiClient
-      .get('/auth/me')
-      .then((res) => setUser(res.data.data))
+    cachedGet<MeResponse>(ME_CACHE_KEY, '/auth/me', { ttlMs: ME_CACHE_TTL_MS })
+      .then((res) => setUser(res.data))
       .catch(() => {
         // No valid cookie — user is not authenticated
       })
@@ -38,8 +47,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 何も写せなかった。行の縞は reference の既定色（--sp-row-stripe）のまま使う。
 
   const refreshUser = useCallback(async () => {
-    const res = await apiClient.get('/auth/me');
-    setUser(res.data.data);
+    // 明示的な取り直しは控えを捨てて取り直す（権限変更などをすぐ反映する）。
+    const res = await cachedGet<MeResponse>(ME_CACHE_KEY, '/auth/me', {
+      ttlMs: ME_CACHE_TTL_MS,
+      force: true,
+    });
+    setUser(res.data);
   }, []);
 
   const logout = useCallback(async () => {
@@ -54,6 +67,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Clear client state even if server call fails
     }
     resetColumnWidthsStore();
+    // ログアウト時は控えを全部捨てる（次の利用者に前の人の権限・設定を見せない）。
+    invalidateReadCache();
     setUser(null);
     toast.success('ログアウトしました');
     // d1369: サーバー応答の遷移先も http(s) に限る（壊れた・想定外の値で危険スキームへ飛ばさない）。

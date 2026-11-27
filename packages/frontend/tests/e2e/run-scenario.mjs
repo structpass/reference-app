@@ -7,7 +7,7 @@
 //
 // Cell DSL（開発エージェントが対話で詰めた自然言語を Excel 化する時に使う prefix）:
 //   operation 列:
-//     goto: <url-path>                   e.g. goto: /dashboard/announcements
+//     goto: <url-path>                   e.g. goto: /dashboard/products
 //     click: <selector>                  e.g. click: text=新規登録 / click: button:has-text("検索")
 //     fill: <selector> = <value>         e.g. fill: input[name="title"] = "テスト" / fill: ... = bare
 //     waitFor: <selector>                e.g. waitFor: text=お知らせ

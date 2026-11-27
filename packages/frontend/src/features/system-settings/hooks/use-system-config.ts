@@ -10,13 +10,14 @@ import {
   type ReactNode,
 } from 'react';
 import React from 'react';
-import apiClient from '@/lib/api-client';
+import { cachedGet } from '@/lib/read-cache';
 import type { PublicConfig } from '@struct-pass/shared';
 
 interface SystemConfigContextValue {
   config: PublicConfig;
   loaded: boolean;
-  reload: () => Promise<void>;
+  /** 取り直す。`force` は控えを捨てて取り直す（保存の直後に使う）。 */
+  reload: (options?: { force?: boolean }) => Promise<void>;
 }
 
 export const SystemConfigContext = createContext<SystemConfigContextValue>({
@@ -28,15 +29,26 @@ export const SystemConfigContext = createContext<SystemConfigContextValue>({
 /** 多セッション伝播用の polling 間隔。env 識別用途では 60s で十分 */
 const POLL_INTERVAL_MS = 60_000;
 
+/**
+ * 公開設定の控えの寿命（d1434）。polling の間隔より短くして、多セッション伝播の速さを落とさない。
+ */
+const PUBLIC_CONFIG_CACHE_TTL_MS = 15_000;
+const PUBLIC_CONFIG_CACHE_KEY = 'settings:public-config';
+
 export function useSystemConfigLoader(): SystemConfigContextValue {
   const [config, setConfig] = useState<PublicConfig>({});
   const [loaded, setLoaded] = useState(false);
   const reloadRef = useRef<() => Promise<void>>(async () => {});
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (options: { force?: boolean } = {}) => {
+    const force = options.force ?? false;
     try {
-      const res = await apiClient.get('/system-settings/public/config');
-      setConfig(res.data.data ?? {});
+      const res = await cachedGet<{ data?: PublicConfig }>(
+        PUBLIC_CONFIG_CACHE_KEY,
+        '/system-settings/public/config',
+        { ttlMs: PUBLIC_CONFIG_CACHE_TTL_MS, force },
+      );
+      setConfig(res.data ?? {});
     } catch {
       // fallback to empty config
     } finally {

@@ -128,8 +128,9 @@ pnpm --filter @struct-pass/backend test:cov
 ### テスト方針 (TDD)
 
 1. **ユニットテスト**: 各 Service / Controller をモックで独立テスト
-2. **E2E テスト**: API エンドポイントの統合テスト（backend）／クリティカルパスの画面操作（frontend）
-3. **カバレッジ**: 80% を目安とし、実際の閾値は各パッケージの設定を正本とする（backend: `packages/backend/package.json` の `jest.coverageThreshold`、frontend: `packages/frontend/vitest.config.ts` の `coverage.thresholds`）。方針の詳細は [TESTING_STRATEGY.md](./TESTING_STRATEGY.md) を参照
+2. **統合テスト**: 実際の Postgres を相手に、実 DB でしか確かめられない振る舞い（並行性・排他制御・保持期限・マイグレーション）を確かめる（backend の `test:int`。Testcontainers を使うため Docker の起動が前提）
+3. **E2E テスト**: API エンドポイント全体の疎通（backend）／クリティカルパスの画面操作（frontend）
+4. **カバレッジ**: 80% を目安とし、実際の閾値は各パッケージの設定を正本とする（backend: `packages/backend/package.json` の `jest.coverageThreshold`、frontend: `packages/frontend/vitest.config.ts` の `coverage.thresholds`）。方針の詳細は [TESTING_STRATEGY.md](./TESTING_STRATEGY.md) を参照
 
 ### テスト実行
 
@@ -139,6 +140,9 @@ pnpm test
 
 # ユニットテスト（カバレッジ付き。CI と同じ）
 pnpm test:cov
+
+# 統合テスト（Docker の起動が前提。Testcontainers が自分でコンテナを立てる）
+pnpm --filter @struct-pass/backend test:int
 
 # E2E テスト
 pnpm --filter @struct-pass/backend test:e2e    # 実際の DB へ接続（PostgreSQL の起動が前提）

@@ -116,6 +116,47 @@ describe('DataTableCard', () => {
   // d600: 取得に失敗した時に「データがありません」を出すと、障害なのか本当に 0 件なのかが
   // 分からない。失敗は失敗として出し、再試行の導線を添える。
   describe('loadError', () => {
+    it('429 の失敗では「少し待ってから再試行」を出す（d1418・d1519）', () => {
+      render(
+        <DataTableCard
+          data={[]}
+          columns={[{ key: 'code', label: 'コード' }]}
+          initialized
+          loading={false}
+          loadError
+          loadErrorRateLimited
+          meta={null}
+          onPageChange={() => {}}
+          getRowKey={(item: { id: number }) => item.id}
+        />,
+      );
+      expect(
+        screen.getByText('アクセスが集中しています。少し待ってから再試行してください。'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('一覧の取得に失敗しました。')).toBeNull();
+    });
+
+    it('429 以外の失敗は、混雑の案内にしない（d1519）', () => {
+      // 前の取得が 429 でも、この失敗が 500 なら本来の失敗として出す。
+      render(
+        <DataTableCard
+          data={[]}
+          columns={[{ key: 'code', label: 'コード' }]}
+          initialized
+          loading={false}
+          loadError
+          loadErrorRateLimited={false}
+          meta={null}
+          onPageChange={() => {}}
+          getRowKey={(item: { id: number }) => item.id}
+        />,
+      );
+      expect(screen.getByText('一覧の取得に失敗しました。')).toBeInTheDocument();
+      expect(
+        screen.queryByText('アクセスが集中しています。少し待ってから再試行してください。'),
+      ).toBeNull();
+    });
+
     it('失敗している間は空一覧の文言ではなく失敗の表示を出すこと', () => {
       render(
         <DataTableCard<Item>

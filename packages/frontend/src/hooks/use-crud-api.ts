@@ -3,7 +3,7 @@
 import { useState, useCallback, useRef } from 'react';
 import type { PaginationMeta } from '@struct-pass/shared';
 import apiClient from '@/lib/api-client';
-import { extractErrorMessage, isNotFoundError } from '@/lib/error-utils';
+import { extractErrorMessage, isNotFoundError, isRateLimitError } from '@/lib/error-utils';
 import toast from 'react-hot-toast';
 
 interface FetchParams {
@@ -25,6 +25,11 @@ export function useCrudApi<T, TPayload = Record<string, unknown>>(
   // 一覧の読み取りが失敗したか。失敗時は items が空のままなので、これを見ないと
   // 「取得できなかった」と「本当に 0 件」が画面で同じに見える（d600）。再取得が成功すれば戻す。
   const [loadError, setLoadError] = useState(false);
+  /**
+   * その失敗が 429（混んでいて断られた）だったか（d1519）。失敗表示の文言を決める。
+   * 時刻の目印ではなく、その失敗自身の応答で決める（429 の後の 500 を混雑として扱わない）。
+   */
+  const [loadErrorRateLimited, setLoadErrorRateLimited] = useState(false);
   // 詳細の読み取りが失敗したか。読み取り経路ごとに状態を分け、一覧と詳細を同じ画面で
   // 使う時（編集画面）に片方の失敗が他方の表示を巻き込まないようにする。
   const [fetchOneError, setFetchOneError] = useState(false);
@@ -46,11 +51,17 @@ export function useCrudApi<T, TPayload = Record<string, unknown>>(
         setItems(res.data.data);
         setMeta(res.data.meta ?? null);
         setLoadError(false);
-      } catch {
+        setLoadErrorRateLimited(false);
+      } catch (err) {
         // 失敗時の既存の行・件数は消さない。画面は loadError を見て失敗を出す。
         if (generation !== listGeneration.current) return;
         setLoadError(true);
-        toast.error(`${entityName}一覧の取得に失敗しました`);
+        const rateLimited = isRateLimitError(err);
+        setLoadErrorRateLimited(rateLimited);
+        // d1418: 429 は待てば直る案内（api-client）が別に出ている。同じ失敗に通知を 2 枚
+        // 重ねない（画面の失敗表示は下で必ず出るので、状況は伝わる）。
+        // d1519: 見るのは**この失敗自身**が 429 かどうか（前の 429 に引きずられない）。
+        if (!rateLimited) toast.error(`${entityName}一覧の取得に失敗しました`);
       } finally {
         if (generation === listGeneration.current) {
           setLoading(false);
@@ -135,6 +146,7 @@ export function useCrudApi<T, TPayload = Record<string, unknown>>(
     loading,
     initialized,
     loadError,
+    loadErrorRateLimited,
     fetchOneError,
     fetchAll,
     fetchOne,

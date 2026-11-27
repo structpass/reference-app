@@ -675,3 +675,83 @@ test('この検査自身が CI の test ジョブで走っている（d1076）',
     'root に配線検査テストの入口（test:ci-wiring）が無い',
   );
 });
+
+/**
+ * 依存の監査ゲート（d1538）。止める段が報告に変わる・消える・`|| true` で握り潰される・
+ * ジョブ全体が continue-on-error になる、のどれでも赤くなること。
+ */
+function auditGateCase(label, mutate, expected) {
+  test(label, () => {
+    const dir = makeFixture();
+    try {
+      rewrite(dir, WORKFLOW, mutate);
+      const { status, stderr } = runIn(dir);
+      assert.equal(status, 1, `${label}: 変えても緑のまま`);
+      assert.match(stderr, expected);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+auditGateCase(
+  'prod 依存の moderate 監査を報告だけにすると赤くなる',
+  (text) =>
+    text.replace(
+      '        run: pnpm audit --prod --audit-level=moderate',
+      '        run: pnpm audit --prod --audit-level=moderate\n        continue-on-error: true',
+    ),
+  /prod 依存の moderate 監査が失敗しても止まらない/,
+);
+
+auditGateCase(
+  'prod 依存の moderate 監査を消すと赤くなる',
+  (text) => text.replace('        run: pnpm audit --prod --audit-level=moderate\n', ''),
+  /prod 依存の moderate 監査（`pnpm audit --prod --audit-level=moderate`）が無い/,
+);
+
+auditGateCase(
+  'high の監査を `|| true` で握り潰すと赤くなる',
+  (text) =>
+    text.replace(
+      '- run: pnpm audit --audit-level=high',
+      '- run: pnpm audit --audit-level=high || true',
+    ),
+  /high 以上の監査が失敗しても止まらない/,
+);
+
+auditGateCase(
+  'test ジョブ全体を continue-on-error にすると赤くなる',
+  (text) => text.replace('\n  test:\n', '\n  test:\n    continue-on-error: true\n'),
+  /test ジョブ全体が continue-on-error/,
+);
+
+auditGateCase(
+  'prod 依存の moderate 監査を echo に置き換えると赤くなる',
+  (text) =>
+    text.replace(
+      '        run: pnpm audit --prod --audit-level=moderate',
+      '        run: echo "pnpm audit --prod --audit-level=moderate"',
+    ),
+  /prod 依存の moderate 監査（`pnpm audit --prod --audit-level=moderate`）が無い/,
+);
+
+auditGateCase(
+  'prod 依存の moderate 監査をコメントアウトすると赤くなる',
+  (text) =>
+    text.replace(
+      '        run: pnpm audit --prod --audit-level=moderate',
+      '        # run: pnpm audit --prod --audit-level=moderate',
+    ),
+  /prod 依存の moderate 監査（`pnpm audit --prod --audit-level=moderate`）が無い/,
+);
+
+auditGateCase(
+  'prod 依存の moderate 監査を `if: false` で止めると赤くなる',
+  (text) =>
+    text.replace(
+      '      - name: Audit (prod dependencies, moderate blocks)',
+      '      - name: Audit (prod dependencies, moderate blocks)\n        if: false',
+    ),
+  /prod 依存の moderate 監査が失敗しても止まらない/,
+);

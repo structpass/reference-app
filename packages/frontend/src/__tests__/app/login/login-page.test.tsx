@@ -118,4 +118,17 @@ describe('LoginPage (SSO)', () => {
       vi.unstubAllEnvs();
     });
   });
+  // d1468: ログイン画面へ来た時点で読み取りの控えを捨てる（前の利用者の権限・設定を読み戻さない）。
+  it('表示時に読み取りの控えを全部捨てること（d1468）', async () => {
+    // 上の試験が resetModules でモジュールを作り直しているため、控えと画面を同じ登録から読む。
+    vi.resetModules();
+    const { writeReadCache, readCached } = await import('@/lib/read-cache');
+    const { default: FreshLoginPage } = await import('@/app/login/page');
+    writeReadCache('auth:me', { id: 'old-user' });
+    expect(readCached('auth:me', 10_000)).not.toBeNull();
+
+    render(<FreshLoginPage />);
+
+    expect(readCached('auth:me', 10_000)).toBeNull();
+  });
 });

@@ -38,6 +38,7 @@ function ProductsPageBody() {
     meta,
     loading,
     loadError,
+    loadErrorRateLimited,
     initialized,
     pagination,
     pageSizeOptions,
@@ -162,6 +163,7 @@ function ProductsPageBody() {
         initialized={initialized}
         loading={loading}
         loadError={loadError}
+        loadErrorRateLimited={loadErrorRateLimited}
         onRetry={retryLoad}
         meta={meta}
         onPageChange={pagination.setPage}

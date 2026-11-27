@@ -13,9 +13,13 @@ import { OptionalNotNull } from '../../../common/decorators';
 import { CreateReceivingLineDto } from './create-receiving.dto';
 
 export class UpdateReceivingDto {
-  @ApiPropertyOptional({ description: '入荷日', example: '2026-03-16' })
+  @ApiPropertyOptional({
+    description: '入荷日（null は不可。省略は変更しない）',
+    nullable: false,
+    example: '2026-03-16',
+  })
+  @OptionalNotNull()
   @IsString()
-  @IsOptional()
   receivingDate?: string;
 
   @ApiPropertyOptional({ description: '倉庫ID' })

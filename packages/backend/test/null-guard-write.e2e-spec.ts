@@ -51,6 +51,9 @@ describe('書き込み API の null ガード (e2e)', () => {
   // 試験前の在庫（後始末で控えた値へ戻す）
   let stockBeforeRun: StockSnapshot;
   let adminUserId: string;
+  // 掲示板はこの spec が作る（後始末で id 指定で消す）。afterAll から見えるよう外側に置く。
+  let announcementId: number | undefined;
+  const announcementIds: number[] = [];
 
   const post = (path: string, body: Record<string, unknown>) =>
     request(app.getHttpServer()).post(path).set('Cookie', authCookie(token)).send(body);
@@ -84,6 +87,12 @@ describe('書き込み API の null ガード (e2e)', () => {
       // 次の実行が 409 で落ちる（実測）。両方そろえて初めて「残らない・他人を消さない」になる。
       await deleteCreatedMasters(prisma, createdMasters);
       await restoreStocks(prisma, stockBeforeRun, adminUserId);
+      // 掲示板はこの spec が作るが、接頭辞で消す対象から漏れていた（独立の目が実測: 実行後に
+      // announcements と監査が残る）。作った id を控えて、そこだけ消す（他の行は消さない）。
+      for (const id of [announcementId, ...announcementIds].filter(Boolean) as number[]) {
+        await prisma.announcementRole.deleteMany({ where: { announcementId: id } });
+        await prisma.announcement.deleteMany({ where: { id } });
+      }
       await prisma.user.deleteMany({ where: { email: { startsWith: 'e2e-null-' } } });
       await prisma.product.deleteMany({ where: { code: { startsWith: CODE_PREFIX } } });
       await prisma.carrier.deleteMany({ where: { code: { startsWith: CODE_PREFIX } } });
@@ -180,7 +189,6 @@ describe('書き込み API の null ガード (e2e)', () => {
     let productId: string;
     let carrierId: number;
     let userId: string;
-    let announcementId: number;
 
     beforeAll(async () => {
       const product = await post('/api/v1/products', {
@@ -295,6 +303,11 @@ describe('書き込み API の null ガード (e2e)', () => {
         await put(`/api/v1/receivings/${receiving.body.data.id}`, { supplierId: null }),
         'supplierId',
       );
+      // 日付は列が非 null。null は 400（省略は変更しない）＝ d1479。
+      expectValidationError(
+        await put(`/api/v1/receivings/${receiving.body.data.id}`, { receivingDate: null }),
+        'receivingDate',
+      );
 
       const shipment = await post('/api/v1/shipments', {
         shipmentDate: '2026-10-11',
@@ -304,7 +317,7 @@ describe('書き込み API の null ガード (e2e)', () => {
       });
       expect(shipment.status).toBe(201);
       createdDocs.shipmentIds.push(shipment.body.data.id);
-      for (const field of ['warehouseId', 'destination', 'carrierId'] as const) {
+      for (const field of ['shipmentDate', 'warehouseId', 'destination', 'carrierId'] as const) {
         expectValidationError(
           await put(`/api/v1/shipments/${shipment.body.data.id}`, { [field]: null }),
           field,
@@ -322,6 +335,10 @@ describe('書き込み API の null ガード (e2e)', () => {
         await put(`/api/v1/stocktakings/${stocktaking.body.data.id}`, { warehouseId: null }),
         'warehouseId',
       );
+      expectValidationError(
+        await put(`/api/v1/stocktakings/${stocktaking.body.data.id}`, { stocktakingDate: null }),
+        'stocktakingDate',
+      );
 
       const order = await post('/api/v1/orders', {
         orderDate: '2026-10-11',
@@ -333,6 +350,10 @@ describe('書き込み API の null ガード (e2e)', () => {
       expectValidationError(
         await put(`/api/v1/orders/${order.body.data.id}`, { supplierId: null }),
         'supplierId',
+      );
+      expectValidationError(
+        await put(`/api/v1/orders/${order.body.data.id}`, { orderDate: null }),
+        'orderDate',
       );
 
       // 後始末は afterAll に置く（途中の expect がこけても、作った行を残さない）
@@ -409,6 +430,15 @@ describe('書き込み API の null ガード (e2e)', () => {
 
       expect(res.status).toBe(201);
       expect(res.body.data.notifiedAt).toBeTruthy();
+
+      // この経路も掲示板を作るので、同じく控えて後始末で消す（残すと開発 DB に溜まる）。
+      const created = res.body.data.id as number;
+      if (announcementId) {
+        await prisma.announcementRole.deleteMany({ where: { announcementId: created } });
+        await prisma.announcement.deleteMany({ where: { id: created } });
+      } else {
+        announcementIds.push(created);
+      }
     });
   });
 });

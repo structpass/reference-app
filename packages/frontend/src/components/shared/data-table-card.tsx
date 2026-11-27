@@ -5,6 +5,7 @@ import { DataTable, type ColumnDef } from '@/components/shared/data-table';
 import { LoadFailed } from '@/components/shared/load-failed';
 import { Pagination } from '@/components/shared/pagination';
 import { Spinner } from '@/components/ui/spinner';
+import { RATE_LIMIT_MESSAGE } from '@/lib/rate-limit-message';
 
 interface SortConfig {
   sort: string;
@@ -21,6 +22,12 @@ interface DataTableCardProps<T> {
    * 失敗の表示と再試行の導線を出す。再試行の動きは onRetry が決める。
    */
   loadError?: boolean;
+  /**
+   * その失敗が 429（混んでいて断られた）だったか（d1519）。true の時だけ、失敗表示を
+   * 「少し待ってから再試行」の案内にする。前の 429 に引きずられないよう、画面ではなく
+   * 取得した側（useListPage の loadErrorRateLimited）が決める。
+   */
+  loadErrorRateLimited?: boolean;
   /**
    * loadError からの再試行。一覧フックの再取得関数を渡す（同じ引数でも取り直す）。
    * 省くと現在のページを渡し直すだけになるため、1 ページ目の失敗では何も起きない。
@@ -77,6 +84,7 @@ export function DataTableCard<T>({
   initialized,
   loading,
   loadError = false,
+  loadErrorRateLimited = false,
   onRetry,
   meta,
   onPageChange,
@@ -110,7 +118,10 @@ export function DataTableCard<T>({
         // 0 件なのかが分からなくなる）。再取得が成功すれば通常の一覧へ戻る。
         <div className="min-h-[calc(70vh+2rem)]">
           <LoadFailed
-            message="一覧の取得に失敗しました。"
+            // d1418: 429（待てば直る）の失敗では、その旨を失敗表示にも残す。toast は数秒で
+            // 消えるため、目を離していると「失敗しました」だけが残って手詰まりに見える。
+            // d1519: 判断はこの失敗自身（loadErrorRateLimited）で行う。前の 429 に引きずられない。
+            message={loadErrorRateLimited ? RATE_LIMIT_MESSAGE : '一覧の取得に失敗しました。'}
             onRetry={onRetry ?? (() => onPageChange(meta?.page ?? 1))}
             busy={loading}
           />

@@ -11,10 +11,11 @@ import {
 import { EditPageActions } from '@/components/shared/detail-page-actions';
 import { FormCard } from '@/components/shared/form-card';
 import { ObjectTypeFeatureGuard } from '@/components/shared/feature-guard';
+import { LoadFailed } from '@/components/shared/load-failed';
 import { CustomRecordForm } from '@/features/custom-ledger/components/custom-record-form';
 import {
   createCustomRecord,
-  fetchObjectTypeByKey,
+  fetchObjectTypeByKeyStrict,
   type FieldDefResponse,
 } from '@/features/custom-ledger/lib/api';
 import { toCustomRecordFormValues } from '@/features/custom-ledger/lib/custom-record-schema';
@@ -38,29 +39,39 @@ function NewCustomRecordPageBody({ keyParam }: { keyParam: string }) {
   const [isPreset, setIsPreset] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  // 取得の失敗（500・通信断・403）と不在（404）を分けて持つ（d1469）。
+  const [loadError, setLoadError] = useState(false);
+  const [reloadVersion, setReloadVersion] = useState(0);
 
   const listHref = `/dashboard/custom/${encodeURIComponent(keyParam)}`;
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setLoadError(false);
     setFieldDefs(null);
-    void fetchObjectTypeByKey(keyParam).then((objectType) => {
+    // 不在（404）と取得の失敗を分ける（失敗を「見つかりません」に潰すと、実在する台帳を
+    // 不在と断定して再試行の導線も出ない・d1469）。
+    void fetchObjectTypeByKeyStrict(keyParam).then((lookup) => {
       if (!active) return;
-      if (!objectType) {
-        toast.error('指定された台帳が見つかりません。');
+      if (lookup.status === 'error') {
+        setLoadError(true);
         setLoading(false);
         return;
       }
-      setLedgerName(objectType.name);
-      setIsPreset(objectType.isPreset);
-      setFieldDefs(objectType.fieldDefs ?? []);
+      if (lookup.status === 'not_found') {
+        setLoading(false);
+        return;
+      }
+      setLedgerName(lookup.type.name);
+      setIsPreset(lookup.type.isPreset);
+      setFieldDefs(lookup.type.fieldDefs ?? []);
       setLoading(false);
     });
     return () => {
       active = false;
     };
-  }, [keyParam]);
+  }, [keyParam, reloadVersion]);
 
   const handleSubmit = async (data: Record<string, unknown>) => {
     setSubmitting(true);
@@ -75,10 +86,23 @@ function NewCustomRecordPageBody({ keyParam }: { keyParam: string }) {
     }
   };
 
+  // 再試行は押した瞬間に処理中へ倒す（連打で重複取得しない）。
+  const retryLoad = () => {
+    setLoading(true);
+    setReloadVersion((version) => version + 1);
+  };
+
   if (loading) {
     return (
       <EditPageShell title="レコードを登録" compact actions={null}>
         <EditPageLoader />
+      </EditPageShell>
+    );
+  }
+  if (loadError) {
+    return (
+      <EditPageShell title="レコードを登録" compact actions={null}>
+        <LoadFailed message="台帳の読み込みに失敗しました。" onRetry={retryLoad} />
       </EditPageShell>
     );
   }

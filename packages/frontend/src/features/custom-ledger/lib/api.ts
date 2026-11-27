@@ -1,6 +1,13 @@
 import { AxiosError } from 'axios';
 import apiClient from '@/lib/api-client';
 import type { PaginationMeta } from '@struct-pass/shared';
+import { onObjectTypeCatalogChanged } from './catalog-events';
+import {
+  invalidateReadCache,
+  readCacheKeyGeneration,
+  readCached,
+  writeReadCache,
+} from '@/lib/read-cache';
 
 /** 項目定義（ref-0076 の findByKey レスポンス）。 */
 export interface FieldDefResponse {
@@ -72,24 +79,89 @@ interface MessageResponse {
 const objectTypePath = (key: string) => `/object-types/${encodeURIComponent(key)}`;
 
 /**
- * 台帳一覧をstrictに取得する。呼び出し側がcatalog取得失敗と有効な空配列を区別するため、
- * HTTPエラーと不正なresponse shapeはそのままthrowする。
+ * 進行中の catalog 取得（d1418）。同じ瞬間に複数の呼び出し元（左メニュー・権限ガード・
+ * 権限マトリクス・台帳一覧）が取りに行くと、1 画面で /object-types が 2〜6 回飛ぶ。
+ * 22 画面を続けて開くと既定の上限（30req/60s・経路ごと）に当たり、14 画面目から 429 になる。
+ * 取得中の 1 本を共有し、同時に発生した分を 1 回の往復へまとめる。
+ *
+ * 結果は保持しない（解決したら捨てる）。台帳の作成・編集の直後に取り直す経路がそのまま効く。
  */
-export async function fetchObjectTypesStrict(): Promise<ObjectTypeResponse[]> {
-  const res = await apiClient.get<{ data: ObjectTypeResponse[] }>('/object-types');
-  if (!Array.isArray(res.data.data)) {
-    throw new Error('Invalid ObjectType catalog response');
-  }
-  return res.data.data;
+let inFlightObjectTypes: Promise<ObjectTypeResponse[]> | null = null;
+
+/**
+ * 共有中の取得を捨てる。台帳の作成・編集の通知（invalidateObjectTypeCatalog）と、
+ * 試験の後始末（module の状態を持ち越さない）から呼ぶ。
+ */
+export function resetObjectTypeCatalogShare(): void {
+  inFlightObjectTypes = null;
+  invalidateReadCache(OBJECT_TYPES_CACHE_KEY);
 }
 
-/** 台帳一覧（ref-0077 の左メニュー動的追加用）。失敗時は空配列へ倒す後方互換API。 */
-export async function fetchObjectTypes(): Promise<ObjectTypeResponse[]> {
-  try {
-    return await fetchObjectTypesStrict();
-  } catch {
-    return [];
+// 台帳の変更通知（catalog-events）が来たら、共有中の取得を捨てる。
+onObjectTypeCatalogChanged(resetObjectTypeCatalogShare);
+
+/**
+ * catalog 取得の待ち時間の上限（d1418）。共有している 1 本が返らないままだと、以後の
+ * 取得がすべてその 1 本を待ち続けるため、要求そのものにも上限を置く（超えたら失敗として
+ * 共有を解き、次の呼び出しは新しい往復になる）。
+ */
+const OBJECT_TYPES_TIMEOUT_MS = 10_000;
+
+/**
+ * catalog の控えの寿命（d1434）。開き直すたびに 1 本ずつ積み上がるため、短い寿命で控える。
+ * 台帳の作成・編集の通知（invalidateObjectTypeCatalog）が来たら捨てるので、
+ * 変更が古いまま残ることはない。
+ */
+const OBJECT_TYPES_CACHE_TTL_MS = 30_000;
+const OBJECT_TYPES_CACHE_KEY = 'catalog:object-types';
+
+/**
+ * 台帳一覧をstrictに取得する。呼び出し側がcatalog取得失敗と有効な空配列を区別するため、
+ * HTTPエラーと不正なresponse shapeはそのままthrowする。
+ *
+ * d1418: 同時に呼ばれた分は 1 本の取得を共有する（呼び出し元ごとに往復しない）。
+ * ただし `fresh: true`（再読み込み・再試行など「取り直す」と決めた経路）は共有を使わず、
+ * 新しい往復にする。共有に相乗りさせると、返っていない古い往復の結果を新しい表示として
+ * 受け取ってしまい、取り直した意味が消える。
+ *
+ * d1470: 捨てた後の取得が、捨てる前の往復の結果を書き戻さないよう、鍵の失効番号を見る
+ * （`invalidateReadCache` と同じ扱い・ADR 0056）。番号は全消去でも鍵ごとの削除でも進む
+ * ので、全消去（ログアウト）だけを別に比べる必要はない（d1517）。
+ */
+export function fetchObjectTypesStrict(
+  options: { fresh?: boolean } = {},
+): Promise<ObjectTypeResponse[]> {
+  if (!options.fresh) {
+    const cached = readCached<ObjectTypeResponse[]>(
+      OBJECT_TYPES_CACHE_KEY,
+      OBJECT_TYPES_CACHE_TTL_MS,
+    );
+    if (cached) return Promise.resolve(cached);
+    if (inFlightObjectTypes) return inFlightObjectTypes;
   }
+  // 取得を始める時点の失効番号。控えを読む前（寿命切れの捨てを含む）に取ると、寿命切れの直後の
+  // 取得が自分の世代の変化で書き戻しを止めてしまい、控えが入らないまま往復だけが増える。
+  const startedAt = readCacheKeyGeneration(OBJECT_TYPES_CACHE_KEY);
+  const request = apiClient
+    .get<{ data: ObjectTypeResponse[] }>('/object-types', { timeout: OBJECT_TYPES_TIMEOUT_MS })
+    .then((res) => {
+      if (!Array.isArray(res.data.data)) {
+        throw new Error('Invalid ObjectType catalog response');
+      }
+      // 次に開いた時に使い回せるよう控えを置く（変更通知が来たら捨てる）。
+      // 捨てられた後に解決した往復は置かない（古い catalog を寿命の分だけ残さない）。
+      if (readCacheKeyGeneration(OBJECT_TYPES_CACHE_KEY) === startedAt) {
+        writeReadCache(OBJECT_TYPES_CACHE_KEY, res.data.data);
+      }
+      return res.data.data;
+    })
+    .finally(() => {
+      // 解決・失敗のどちらでも共有を解く（次の取得は新しい往復になる）。
+      // fresh で作った往復は共有の枠を上書きしていないので、ここでは触らない。
+      if (inFlightObjectTypes === request) inFlightObjectTypes = null;
+    });
+  if (!options.fresh) inFlightObjectTypes = request;
+  return request;
 }
 
 /** 台帳を新規作成する（ref-0096・backend POST /object-types）。成功時は作成された台帳を返す。 */
@@ -109,19 +181,6 @@ export async function updateObjectType(
   return res.data.data;
 }
 
-/** 台帳をキーで取得する（項目定義込み）。404 は null へ倒す。
- * 注: 404 以外（500・ネットワーク断・403）も null へ倒す＝「見つかりません」表示に含める
- * （ref-0078 criteria 5 は「toast を出さず静かに表示」を求めており、FeatureGuard + backend ガードが
- * 主経路を塞ぐため conflate しても実害は限定的）。 */
-export async function fetchObjectTypeByKey(key: string): Promise<ObjectTypeResponse | null> {
-  try {
-    const res = await apiClient.get<{ data: ObjectTypeResponse }>(objectTypePath(key));
-    return res.data.data;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * 台帳の有無。無い（404）と取れなかった（500・ネットワーク断・403）を区別する。
  * 一覧は前者だけ「見つかりませんでした」に倒し、後者は失敗の表示と再試行に分ける（d931）。
@@ -129,7 +188,8 @@ export async function fetchObjectTypeByKey(key: string): Promise<ObjectTypeRespo
 export type ObjectTypeLookup =
   | { status: 'ok'; type: ObjectTypeResponse }
   | { status: 'not_found' }
-  | { status: 'error' };
+  /** 取れなかった時の元の失敗（元の応答を捨てない・d1519） */
+  | { status: 'error'; error: unknown };
 
 /** 台帳をキーで取得し、無い・取れないを区別して返す（一覧フックの取得手順用）。 */
 export async function fetchObjectTypeByKeyStrict(key: string): Promise<ObjectTypeLookup> {
@@ -140,7 +200,7 @@ export async function fetchObjectTypeByKeyStrict(key: string): Promise<ObjectTyp
     if (error instanceof AxiosError && error.response?.status === 404) {
       return { status: 'not_found' };
     }
-    return { status: 'error' };
+    return { status: 'error', error };
   }
 }
 
@@ -152,7 +212,8 @@ export async function fetchObjectTypeByKeyStrict(key: string): Promise<ObjectTyp
 export type CustomRecordsResult =
   | { status: 'ok'; data: CustomRecordResponse[]; meta: PaginationMeta }
   | { status: 'not_found' }
-  | { status: 'error' };
+  /** 取れなかった時の元の失敗（元の応答を捨てない・d1519） */
+  | { status: 'error'; error: unknown };
 
 /**
  * 自由定義データの一覧をページング取得する。
@@ -173,7 +234,7 @@ export async function fetchCustomRecords(
     if (error instanceof AxiosError && error.response?.status === 404) {
       return { status: 'not_found' };
     }
-    return { status: 'error' };
+    return { status: 'error', error };
   }
 }
 
@@ -206,8 +267,9 @@ export function fetchCustomRecordsForList(
       fetchObjectTypeByKeyStrict(key),
       fetchCustomRecords(key, page, limit),
     ]);
+    // 元の失敗をそのまま投げる（429 かどうかを呼ぶ側が判定できる・d1519）。
     if (lookup.status === 'error') {
-      throw new Error('ObjectType fetch failed');
+      throw lookup.error ?? new Error('ObjectType fetch failed');
     }
     // d958: 台帳定義が 404 なら、明細側が 404 でも 500 でも「台帳が無い」を優先する。
     // 明細の 404 を取得失敗へ混ぜると、定義も明細も無い（＝消えた台帳）時に画面が
@@ -222,10 +284,12 @@ export function fetchCustomRecordsForList(
       return { data: [], meta, res: { ledger: null } };
     }
     // 定義はあるのに明細が 404 の時は、定義と明細のどちらかが食い違っている（異常）。
-    // 「無い」と断定せず取得失敗として扱う（d958 の対照）。
-    if (result.status !== 'ok') {
-      throw new Error('Custom records fetch failed');
-    }
+    // 「無い」と断定せず取得失敗として扱う（d958 の対照）。取れなかった時は元の失敗を
+    // そのまま投げる（429 かどうかを呼ぶ側が判定できる・d1519）。
+    if (result.status !== 'ok')
+      throw result.status === 'error'
+        ? (result.error ?? new Error('Custom records fetch failed'))
+        : new Error('Custom records fetch failed');
     // 台帳が無いのに明細だけ出さない（列の無い表を描かない）
     const ledger: ObjectTypeResponse = lookup.type;
     return { data: result.data, meta: result.meta, res: { ledger } };
@@ -239,7 +303,8 @@ export function fetchCustomRecordsForList(
 export type CustomRecordResult =
   | { status: 'ok'; record: CustomRecordResponse }
   | { status: 'not_found' }
-  | { status: 'error' };
+  /** 取れなかった時の元の失敗（元の応答を捨てない・d1519） */
+  | { status: 'error'; error: unknown };
 
 /**
  * 自由定義データを 1 件取得する（backend GET /object-types/:key/records/:id）。
@@ -259,7 +324,7 @@ export async function fetchCustomRecord(
     if (error instanceof AxiosError && error.response?.status === 404) {
       return { status: 'not_found' };
     }
-    return { status: 'error' };
+    return { status: 'error', error };
   }
 }
 

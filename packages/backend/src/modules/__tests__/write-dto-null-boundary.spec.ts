@@ -151,21 +151,24 @@ const CASES: Case[] = [
     dto: UpdateShipmentDto,
     base: {},
     // carrierId は列が nullable でも service が connect{id:null} を作り 500 になるため弾く。
-    nonNullOptional: ['warehouseId', 'destination', 'carrierId'],
+    // shipmentDate は列が非 null（null は 400・省略は変更しない）。ADR 0028 / d1479。
+    nonNullOptional: ['shipmentDate', 'warehouseId', 'destination', 'carrierId'],
     nullableOptional: [],
   },
   {
     name: 'UpdateReceivingDto',
     dto: UpdateReceivingDto,
     base: {},
-    nonNullOptional: ['warehouseId', 'supplierId'],
+    // receivingDate は列が非 null（null は 400・省略は変更しない）。ADR 0028 / d1479。
+    nonNullOptional: ['receivingDate', 'warehouseId', 'supplierId'],
     nullableOptional: [],
   },
   {
     name: 'UpdateStocktakingDto',
     dto: UpdateStocktakingDto,
     base: {},
-    nonNullOptional: ['warehouseId'],
+    // stocktakingDate は列が非 null（null は 400・省略は変更しない）。ADR 0028 / d1479。
+    nonNullOptional: ['stocktakingDate', 'warehouseId'],
     // stocktaker は列が nullable（クリアできる）。
     nullableOptional: ['stocktaker'],
   },
@@ -173,7 +176,8 @@ const CASES: Case[] = [
     name: 'UpdateOrderDto',
     dto: UpdateOrderDto,
     base: {},
-    nonNullOptional: ['supplierId'],
+    // orderDate は列が非 null（null は 400・省略は変更しない）。ADR 0028 / d1479。
+    nonNullOptional: ['orderDate', 'supplierId'],
     // desiredDeliveryDate は列が nullable（クリアできる）。
     nullableOptional: ['desiredDeliveryDate'],
   },

@@ -16,7 +16,7 @@
     "check:migration-preconditions": "node scripts/check-migration-preconditions.mjs",
     "test": "pnpm --filter \"./packages/**\" test",
     "test:security": "node --test scripts/check-magicast-patch.test.mjs",
-    "test:ci-wiring": "node --test scripts/check-ci-wiring.test.mjs",
+    "test:ci-wiring": "node --test scripts/check-ci-wiring.test.mjs scripts/workflow-needs.test.mjs",
     "test:e2e-preflight": "node --test scripts/e2e-preflight.test.mjs",
     "test:migration-history": "node --test scripts/check-migration-history.test.mjs scripts/check-migration-preconditions.test.mjs",
     "test:migrate-prune": "node --test scripts/migrate-prune.test.mjs",

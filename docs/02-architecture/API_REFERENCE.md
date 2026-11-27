@@ -23,6 +23,7 @@
 
 ```json
 {
+  "success": true,
   "data": [ ... ],
   "meta": {
     "total": 50,
@@ -85,7 +86,8 @@
 
 ```json
 {
-  "status": "ok"
+  "status": "ok",
+  "timestamp": "2026-11-20T09:12:00.000Z"
 }
 ```
 
@@ -107,17 +109,30 @@ SSO ログインを開始します。PKCE/state/nonce を発行して署名 Cook
 
 rete からのリダイレクトを受け、認可コードをトークンに交換します。OIDC claims から JIT プロビジョニング（`oidc_sub` でリンク）し、reference 自前の JWT を HttpOnly Cookie に発行します。
 
-- role 割当済み → frontend `/dashboard` へ 302
+- role 割当済み → frontend `/home` へ 302
 - role 未割当（pending / 承認待ち）→ frontend `/pending` へ 302
 - OIDC 由来のエラー → frontend `/login?error=sso` へ 302
+- silent-login 経由で `?return=<path>` を預かっている場合 → そのパスへ 302（role の有無より優先）
 
 **レスポンス** `302 Found`
 
 ---
 
+#### `GET /api/v1/auth/oidc/silent-login`
+
+rete のセッションが生きている間に、画面を移っただけでログインを切らさないための再認証です（`prompt=none`）。フロントは API が 401 を返した時に、この URL へブラウザごと遷移させます。
+
+- `?return=<path>` に戻り先（同一 origin のパスのみ）を指定します。成功すると callback がそのパスへ戻します
+- `return` が無い・形式が不正・`/login` 系（無限ループ防止）の場合は `400 BAD_REQUEST`
+- IdP セッションも切れている場合は、callback 側で `/login?error=sso` へ落ちます
+
+**レスポンス** `302 Found` → rete `/authorize`（`prompt=none` 付き）
+
+---
+
 #### `POST /api/v1/auth/logout` 🔒
 
-ログアウトします。トークンを拒否リストに追加し、Cookie を削除します。
+ログアウトします。トークンを拒否リストに追加し、Cookie を削除します。IdP（rete）のセッションも終わらせるための遷移先 `logoutUrl` を返します（`id_token` が無い・IdP に届かない場合は `null`。その時もログアウト自体は成立します）。
 
 **レスポンス** `200 OK`
 
@@ -125,7 +140,8 @@ rete からのリダイレクトを受け、認可コードをトークンに交
 {
   "success": true,
   "data": {
-    "message": "Logged out successfully"
+    "message": "Logged out successfully",
+    "logoutUrl": "https://rete.example.com/session/end?id_token_hint=..."
   }
 }
 ```
@@ -134,7 +150,7 @@ rete からのリダイレクトを受け、認可コードをトークンに交
 
 #### `GET /api/v1/auth/me` 🔒
 
-現在のユーザー情報を取得します。
+現在のユーザー情報を取得します。応答の形は利用者の作成・更新（`POST /api/v1/users`・`PUT /api/v1/users/:id`）が返す `UserResponseDto` と同じで、`oidcLinked` / `allowOidcLink` / `lastLoginAt` を含みます（一覧 `GET /api/v1/users` と詳細 `GET /api/v1/users/:id` は同じ形に `userGroups` を足したものを返します）。
 
 **レスポンス** `200 OK`
 
@@ -145,10 +161,18 @@ rete からのリダイレクトを受け、認可コードをトークンに交
     "id": "uuid",
     "name": "管理者",
     "email": "admin@example.com",
-    "role": "SYS_ADMIN"
+    "role": "SYS_ADMIN",
+    "status": "ACTIVE",
+    "oidcLinked": true,
+    "allowOidcLink": false,
+    "lastLoginAt": "2026-11-20T09:12:00.000Z",
+    "createdAt": "2026-05-01T00:00:00.000Z",
+    "updatedAt": "2026-11-20T09:12:00.000Z"
   }
 }
 ```
+
+`role` は承認待ち（pending）の利用者では `null`、`lastLoginAt` は未ログインなら `null` です。`oidcSub`（rete のアカウント識別子）は応答に含めません。
 
 ---
 
@@ -172,6 +196,7 @@ rete からのリダイレクトを受け、認可コードをトークンに交
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": "uuid",
@@ -268,6 +293,7 @@ rete からのリダイレクトを受け、認可コードをトークンに交
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": 1,
@@ -372,14 +398,23 @@ rete からのリダイレクトを受け、認可コードをトークンに交
 **レスポンス** `200 OK`
 
 ```json
-[
-  {
-    "id": "uuid",
-    "name": "ユーザー1",
-    "email": "user1@example.com",
-    "role": "WH_USER"
-  }
-]
+{
+  "success": true,
+  "data": [
+    {
+      "id": "user-group-uuid",
+      "userId": "user-uuid-1",
+      "groupId": 1,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "user": {
+        "id": "user-uuid-1",
+        "name": "ユーザー1",
+        "email": "user1@example.com",
+        "role": "WH_USER"
+      }
+    }
+  ]
+}
 ```
 
 ---
@@ -542,6 +577,7 @@ rete からのリダイレクトを受け、認可コードをトークンに交
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": "uuid",
@@ -736,6 +772,7 @@ file: CSV ファイル（最大 10MB）
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": 1,
@@ -827,6 +864,7 @@ file: CSV ファイル（最大 10MB）
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": 1,
@@ -926,6 +964,7 @@ file: CSV ファイル（最大 10MB）
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": 1,
@@ -1025,6 +1064,7 @@ file: CSV ファイル（最大 10MB）
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": 1,
@@ -1125,6 +1165,7 @@ file: CSV ファイル（最大 10MB）
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": 1,
@@ -1251,6 +1292,7 @@ file: CSV ファイル（最大 10MB）
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": 1,
@@ -1339,7 +1381,17 @@ file: CSV ファイル（最大 10MB）
 
 出荷を確定します（DRAFT → CONFIRMED）。在庫が減算されます。WH_ADMIN / OF_ADMIN / SYS_ADMIN のみ。
 
+在庫が足りない明細があっても確定でき、その場合は応答に `warnings`（在庫不足の説明の配列）が付きます。`warnings` は「確定できなかった」ではなく「確定したが在庫がマイナスになった」の知らせです。
+
 **レスポンス** `200 OK`
+
+```json
+{
+  "success": true,
+  "data": { "id": 12, "status": "CONFIRMED" },
+  "warnings": ["商品 3: 在庫不足 (現在庫: 1, 出荷数: 5)"]
+}
+```
 
 ---
 
@@ -1381,6 +1433,7 @@ file: CSV ファイル（最大 10MB）
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "type": "RECEIVING",
@@ -1437,6 +1490,7 @@ file: CSV ファイル（最大 10MB）
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": 1,
@@ -1482,6 +1536,7 @@ file: CSV ファイル（最大 10MB）
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "warehouse": { "code": "WH-001", "name": "東京第一倉庫" },
@@ -1526,6 +1581,7 @@ file: CSV ファイル（最大 10MB）
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": 1,
@@ -1641,6 +1697,7 @@ file: CSV ファイル（最大 10MB）
 
 ```json
 {
+  "success": true,
   "data": [
     {
       "id": 1,
@@ -1745,14 +1802,16 @@ file: CSV ファイル（最大 10MB）
 
 #### `GET /api/v1/system-settings/public/config`
 
-フロントエンド用の公開設定を取得します。認証済みユーザーであれば誰でもアクセス可能。
+フロントエンド用の公開設定を取得します。認証済みユーザーであれば誰でもアクセス可能。返すのは公開を許可したキー（`system.ui.theme`）だけです。
 
 **レスポンス** `200 OK`
 
 ```json
 {
-  "system.app_name": "StructPass",
-  "system.locale": "ja"
+  "success": true,
+  "data": {
+    "system.ui.theme": "default"
+  }
 }
 ```
 
@@ -1765,14 +1824,25 @@ file: CSV ファイル（最大 10MB）
 **レスポンス** `200 OK`
 
 ```json
-[
-  {
-    "key": "system.app_name",
-    "value": "StructPass",
-    "description": "アプリケーション名",
-    "updatedAt": "2026-01-01T00:00:00.000Z"
-  }
-]
+{
+  "success": true,
+  "data": [
+    {
+      "id": "3f1b6c2a-0000-4000-8000-000000000000",
+      "key": "system.ui.theme",
+      "value": "default",
+      "valueType": "STRING",
+      "label": "テーマ",
+      "description": "画面のテーマ",
+      "category": "UI",
+      "sortOrder": 1,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "updatedById": null,
+      "updatedBy": null
+    }
+  ]
+}
 ```
 
 ---
@@ -2248,7 +2318,7 @@ CustomRecordがない台帳では項目定義を自由に置換できます。1�
 
 #### `GET /api/v1/object-types` 🔒 (台帳ごとのview権限)
 
-種別定義の一覧を返します。`SYS_ADMIN` は全件、それ以外のロールは、`object-types.view` を持つプリセット種別と、`object-type:<key>.view` を持つユーザー定義種別だけが返ります。機械認証の `GET /api/v1/integration/object-types` はこの絞り込みを行わず、従来どおり全件を返します。
+種別定義の一覧を返します。`SYS_ADMIN` は全件、それ以外のロールは、`object-types.view` を持つプリセット種別と、`object-type:<key>.view` を持つユーザー定義種別だけが返ります。機械認証の `GET /api/v1/integration/object-types` はこの絞り込みを行わず、従来どおり全件を返します。各要素には項目定義の数 `fieldCount` が付きます（項目定義そのものは `GET /api/v1/object-types/:key` で取ります）。
 
 **レスポンス** `200 OK`
 
@@ -2264,7 +2334,8 @@ CustomRecordがない台帳では項目定義を自由に置換できます。1�
       "sortOrder": 1,
       "isPreset": true,
       "createdAt": "2026-01-01T00:00:00.000Z",
-      "updatedAt": "2026-01-01T00:00:00.000Z"
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "fieldCount": 12
     }
   ]
 }
@@ -2418,6 +2489,65 @@ CustomRecordがない台帳では項目定義を自由に置換できます。1�
 ```
 
 **エラー**: 対象 id が存在しない、または指定の ObjectType（`:key`）に属さない場合は `404 NOT_FOUND`、ユーザー定義種別の権限不足も `404 NOT_FOUND`、形式不正なキーは `400 BAD_REQUEST`、プリセット種別は `403 FORBIDDEN` です。
+
+---
+
+### 22. 機械認証の受口 (Integration)
+
+サービス間の機械呼び出し専用の受口です。利用者の JWT（Cookie / Bearer）ではなく、共有 credential の `x-service-token` ヘッダーで認証します（`ServiceTokenGuard`）。`INTEGRATION_SERVICE_TOKEN` が未設定の環境では常に拒否されます（fail-closed）。利用者認証とは混在させないため、この系統の受口は利用者の role / permission を見ません。
+
+#### `GET /api/v1/integration/object-types`
+
+種別定義の一覧を返します。`GET /api/v1/object-types` と違い、`object-type:<key>.view` による絞り込みを行わず全件を返します（応答の形は同じ `{ success, data: ObjectTypeResponseDto[] }`）。
+
+**ヘッダー**: `x-service-token: <INTEGRATION_SERVICE_TOKEN>`
+
+**レスポンス** `200 OK`
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 1,
+      "key": "product",
+      "name": "商品",
+      "icon": null,
+      "sortOrder": 1,
+      "isPreset": true,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "fieldCount": 12
+    }
+  ]
+}
+```
+
+**エラー**: credential が無い・一致しない・`INTEGRATION_SERVICE_TOKEN` 未設定は `401 UNAUTHORIZED`。
+
+---
+
+#### `POST /api/v1/integration/auth/session-revocations`
+
+利用者の入場券（reference 自前 JWT）をサーバー側で一括失効させます。Rete のログアウトを受けて呼ばれます。`users.session_version` を +1 し、jwt.strategy が入場券の世代と突き合わせて古いものを弾きます（jti を 1 枚ずつ列挙しない）。
+
+**ヘッダー**: `x-service-token: <INTEGRATION_SERVICE_TOKEN>`
+
+**リクエストボディ**
+
+```json
+{
+  "sub": "8b3f1c2e-0000-4000-8000-000000000000"
+}
+```
+
+`sub` は Rete Account.id（= OIDC sub = `users.oidc_sub`）です。メールは可変値のため引き当てに使いません。
+
+**レスポンス** `204 No Content`（本文なし）
+
+- 同じ `sub` の要求が重複しても、世代が進むだけで安全側（入場券は既に無効）。冪等です
+- `sub` に該当する利用者が居ない（未ログイン・削除済み）場合も `204` を返します（Rete 側のログアウトを止めない）
+- `sub` が空・長すぎる場合は `400 VALIDATION_ERROR`、credential が無い・一致しない・未設定は `401 UNAUTHORIZED`
 
 ---
 

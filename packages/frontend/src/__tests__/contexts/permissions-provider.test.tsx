@@ -134,33 +134,119 @@ describe('PermissionsProvider', () => {
     expect(result.current.permissions).toEqual([]);
   });
 
-  it('refresh() 中の二重呼び出しは 1 リクエストにまとめる（inflight dedup）', async () => {
-    // never resolves until we release it
-    let resolveFetch: ((v: unknown) => void) | undefined;
-    vi.mocked(apiClient.get).mockReturnValue(
-      new Promise((resolve) => {
-        resolveFetch = resolve;
-      }) as ReturnType<typeof apiClient.get>,
-    );
+  it('明示的な取り直しは進行中の取得に相乗らず、古い応答は画面を更新しない（d1518）', async () => {
+    // mount の取得と取り直しを、別々の応答で解決できるようにする。
+    let resolveMount: ((v: unknown) => void) | undefined;
+    let resolveRefresh: ((v: unknown) => void) | undefined;
+    vi.mocked(apiClient.get)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveMount = resolve;
+        }) as ReturnType<typeof apiClient.get>,
+      )
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveRefresh = resolve;
+        }) as ReturnType<typeof apiClient.get>,
+      );
 
     const { result } = renderHook(() => usePermissionsContext(), {
       wrapper: PermissionsProvider,
     });
 
-    // mount-time fetch is already inflight。連打しても呼び出し回数は増えない
+    // mount の取得が始まる（api-client の呼び時解決が済む）まで待つ。
+    await waitFor(() => {
+      expect(apiClient.get).toHaveBeenCalledTimes(1);
+    });
+
+    // mount-time fetch が進行中でも、refresh() は新しい往復を起こす（変更前の応答を
+    // 新しい権限として受けない）。同時に呼んだ refresh どうしは 1 本にまとめる。
     await act(async () => {
       void result.current.refresh();
       void result.current.refresh();
       void result.current.refresh();
     });
+    await waitFor(() => {
+      expect(apiClient.get).toHaveBeenCalledTimes(2);
+    });
 
-    expect(apiClient.get).toHaveBeenCalledTimes(1);
-
-    // 解放してテスト終端のための後始末
+    // 取り直しの応答が先に着く。
     await act(async () => {
-      resolveFetch?.({ data: { data: { permissions: [] } } });
+      resolveRefresh?.({
+        data: {
+          data: {
+            permissions: [
+              {
+                featureId: 'products',
+                canView: true,
+                canCreate: false,
+                canUpdate: false,
+                canDelete: false,
+              },
+            ],
+          },
+        },
+      });
       await Promise.resolve();
     });
+    await waitFor(() => {
+      expect(result.current.permissions).toHaveLength(1);
+    });
+
+    // 古い応答が後から着いても、新しい権限を上書きしない。
+    await act(async () => {
+      resolveMount?.({ data: { data: { permissions: [] } } });
+      await Promise.resolve();
+    });
+    expect(result.current.permissions).toHaveLength(1);
+    expect(result.current.loaded).toBe(true);
+  });
+
+  it('取り直しが成功した後、古い取得の失敗で error を立てない（d1518）', async () => {
+    // 古い取得（mount）が後から失敗しても、新しい権限と loaded を壊さない。
+    let rejectMount: ((reason: unknown) => void) | undefined;
+    vi.mocked(apiClient.get)
+      .mockReturnValueOnce(
+        new Promise((_, reject) => {
+          rejectMount = reject;
+        }) as ReturnType<typeof apiClient.get>,
+      )
+      .mockResolvedValueOnce({
+        data: {
+          data: {
+            permissions: [
+              {
+                featureId: 'products',
+                canView: true,
+                canCreate: false,
+                canUpdate: false,
+                canDelete: false,
+              },
+            ],
+          },
+        },
+      });
+
+    const { result } = renderHook(() => usePermissionsContext(), {
+      wrapper: PermissionsProvider,
+    });
+    await waitFor(() => {
+      expect(apiClient.get).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      void result.current.refresh();
+    });
+    await waitFor(() => {
+      expect(result.current.permissions).toHaveLength(1);
+    });
+
+    await act(async () => {
+      rejectMount?.(new Error('old failure'));
+      await Promise.resolve();
+    });
+    expect(result.current.error).toBe(false);
+    expect(result.current.permissions).toHaveLength(1);
   });
 
   it('Provider 外で usePermissionsContext を呼ぶと throw すること', () => {

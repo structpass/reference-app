@@ -132,4 +132,58 @@ describe('<ObjectTypeFeatureGuard>', () => {
     await waitFor(() => expect(screen.getByTestId('guarded-child')).toBeInTheDocument());
     expect(replaceMock).not.toHaveBeenCalled();
   });
+  // d1472: catalog の取得失敗は「拒否」ではない。黙って戻さず、失敗表示と再試行を出す。
+  it('catalog の取得に失敗した時は戻さず、失敗表示と再試行を出す', async () => {
+    vi.mocked(fetchObjectTypesStrict).mockRejectedValue(new Error('boom'));
+
+    renderGuard('supplier-score', 'view');
+
+    expect(await screen.findByText('台帳の読み込みに失敗しました。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '再試行' })).toBeInTheDocument();
+    expect(replaceMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('guarded-child')).not.toBeInTheDocument();
+  });
+
+  it('再試行で取り直し、成功すれば本体を mount する', async () => {
+    vi.mocked(fetchObjectTypesStrict).mockRejectedValueOnce(new Error('boom'));
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: { data: { permissions: [permission('object-type:supplier-score')] } },
+    });
+
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup();
+    renderGuard('supplier-score', 'view');
+
+    await user.click(await screen.findByRole('button', { name: '再試行' }));
+
+    await waitFor(() => expect(screen.getByTestId('guarded-child')).toBeInTheDocument());
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+  // d1472: 再試行中も失敗表示を残す（押せたか・取り直しているかが分かる）。
+  it('再試行中は失敗表示のまま「読み込み直しています…」を出す', async () => {
+    vi.mocked(fetchObjectTypesStrict).mockRejectedValueOnce(new Error('boom'));
+
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup();
+    renderGuard('supplier-score', 'view');
+
+    // 2 回目の取得は返さない（要求中の状態を観測する）。
+    let resolveSecond!: (value: Awaited<ReturnType<typeof fetchObjectTypesStrict>>) => void;
+    vi.mocked(fetchObjectTypesStrict).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSecond = resolve;
+        }) as ReturnType<typeof fetchObjectTypesStrict>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: '再試行' }));
+
+    expect(await screen.findByText('読み込み直しています…')).toBeInTheDocument();
+    // 失敗の文言と再試行のボタンは残る（画面が空にならない）。
+    expect(screen.getByText('台帳の読み込みに失敗しました。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '再試行' })).toBeDisabled();
+
+    resolveSecond(catalog);
+    await waitFor(() => expect(screen.getByTestId('guarded-child')).toBeInTheDocument());
+  });
 });

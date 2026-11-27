@@ -64,8 +64,16 @@ describe('一覧の取得失敗からの再試行 (d600)', () => {
   it('再試行を押すと一覧を取り直す（1 ページ目の失敗でも要求が飛ぶ）', async () => {
     const user = userEvent.setup();
     function Harness() {
-      const { items, meta, loading, initialized, loadError, pagination, retryLoad } =
-        useListPage<Item>({ tableId: 'products', basePath: '/products', entityName: '商品' });
+      const {
+        items,
+        meta,
+        loading,
+        initialized,
+        loadError,
+        loadErrorRateLimited,
+        pagination,
+        retryLoad,
+      } = useListPage<Item>({ tableId: 'products', basePath: '/products', entityName: '商品' });
       // 同じ引数でも取り直せることが要点なので、再取得が外部依存で止まらないよう、
       // 「押した時に誰が何をするか」は渡した値で見る（ページを渡し直す経路ではない）。
       return (
@@ -75,6 +83,7 @@ describe('一覧の取得失敗からの再試行 (d600)', () => {
           initialized={initialized}
           loading={loading}
           loadError={loadError}
+          loadErrorRateLimited={loadErrorRateLimited}
           onRetry={retryLoad}
           meta={meta}
           onPageChange={pagination.setPage}

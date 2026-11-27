@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stopIfPublicationSnapshot } from './publication-snapshot.mjs';
+import { parseNeeds } from './workflow-needs.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKFLOW = '.github/workflows/deploy.yml';
@@ -80,22 +81,11 @@ function stepBody(job, name) {
   return stepLines.slice(start, end).join('\n');
 }
 
-/** ジョブの needs を配列で返す（`needs: x` と `needs: [a, b]` の両方）。 */ function jobNeeds(
-  name,
-) {
+/** ジョブの needs を配列で返す（形式の解釈は scripts/workflow-needs.mjs に集約・d1523）。 */
+function jobNeeds(name) {
   const body = jobBody(name);
   if (!body) return null;
-  const m = /^\s{4}needs:\s*(.+)$/m.exec(body);
-  if (!m) return [];
-  const raw = m[1].trim();
-  if (raw.startsWith('[')) {
-    return raw
-      .replace(/^\[|\]$/g, '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-  }
-  return [raw];
+  return parseNeeds(body);
 }
 
 const required = ['lifecycle', 'test', 'deploy', 'health', 'login_gate', 'cleanup'];

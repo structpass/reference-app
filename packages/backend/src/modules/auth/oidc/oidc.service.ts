@@ -1,5 +1,6 @@
 import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isHttpUrl } from '../../../common/helpers';
 import * as client from 'openid-client';
 
 /**
@@ -75,16 +76,6 @@ function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
       },
     );
   });
-}
-
-/** 遷移先として安全な絶対 http(s) URL か（`javascript:` 等を弾く・d1369）。 */
-function isHttpUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
 }
 
 @Injectable()

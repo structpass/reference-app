@@ -5,9 +5,13 @@ import { OptionalNotNull } from '../../../common/decorators';
 import { CreateOrderItemDto } from './create-order.dto';
 
 export class UpdateOrderDto {
-  @ApiPropertyOptional({ description: '発注日', example: '2026-03-16' })
+  @ApiPropertyOptional({
+    description: '発注日（null は不可。省略は変更しない）',
+    nullable: false,
+    example: '2026-03-16',
+  })
+  @OptionalNotNull()
   @IsString()
-  @IsOptional()
   orderDate?: string;
 
   @ApiPropertyOptional({ description: '仕入先ID' })

@@ -15,7 +15,7 @@ import { CustomRecordForm } from '@/features/custom-ledger/components/custom-rec
 import { LoadFailed } from '@/components/shared/load-failed';
 import {
   fetchCustomRecord,
-  fetchObjectTypeByKey,
+  fetchObjectTypeByKeyStrict,
   updateCustomRecord,
   type CustomRecordResponse,
   type FieldDefResponse,
@@ -61,26 +61,28 @@ function EditCustomRecordPageBody({ keyParam, recordId }: { keyParam: string; re
     setRecord(null);
     setLoadError(false);
 
-    void Promise.all([fetchObjectTypeByKey(keyParam), fetchCustomRecord(keyParam, recordId)]).then(
-      ([type, result]) => {
-        if (!active) return;
-        // 読み取り失敗は「見つかりません」と区別する（実データがあるのに不在と断定しない）。
-        if (result.status === 'error') {
-          setLoadError(true);
-          setLoading(false);
-          return;
-        }
-        if (!type || result.status === 'not_found') {
-          toast.error('指定された台帳またはレコードが見つかりません。');
-          setLoading(false);
-          return;
-        }
-        setObjectType(type);
-        setFieldDefs(type.fieldDefs ?? []);
-        setRecord(result.record);
+    void Promise.all([
+      fetchObjectTypeByKeyStrict(keyParam),
+      fetchCustomRecord(keyParam, recordId),
+    ]).then(([typeLookup, result]) => {
+      if (!active) return;
+      // 読み取り失敗は「見つかりません」と区別する（実データがあるのに不在と断定しない）。
+      // 台帳側だけ null に潰していたため、500・通信断でも「見つかりません」になっていた（d1469）。
+      if (typeLookup.status === 'error' || result.status === 'error') {
+        setLoadError(true);
         setLoading(false);
-      },
-    );
+        return;
+      }
+      if (typeLookup.status === 'not_found' || result.status === 'not_found') {
+        toast.error('指定された台帳またはレコードが見つかりません。');
+        setLoading(false);
+        return;
+      }
+      setObjectType(typeLookup.type);
+      setFieldDefs(typeLookup.type.fieldDefs ?? []);
+      setRecord(result.record);
+      setLoading(false);
+    });
 
     return () => {
       active = false;

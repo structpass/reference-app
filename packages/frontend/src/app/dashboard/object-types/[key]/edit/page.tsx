@@ -17,8 +17,9 @@ import {
   ObjectTypeForm,
   type ObjectTypeFormValues,
 } from '@/features/object-types/components/object-type-form';
+import { LoadFailed } from '@/components/shared/load-failed';
 import {
-  fetchObjectTypeByKey,
+  fetchObjectTypeByKeyStrict,
   updateObjectType,
   type ObjectTypeResponse,
 } from '@/features/custom-ledger/lib/api';
@@ -41,19 +42,37 @@ function EditObjectTypePageBody({ keyParam }: { keyParam: string }) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 取得の失敗（500・通信断・403）と不在（404）を分けて持つ（d1469）。
+  const [loadError, setLoadError] = useState(false);
+  const [reloadVersion, setReloadVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    void fetchObjectTypeByKey(keyParam).then((result) => {
+    setLoadError(false);
+    // 不在（404）と取得の失敗を分ける（失敗を「見つかりません」に潰すと、実在する台帳を
+    // 不在と断定して再試行の導線も出ない・d1469）。
+    void fetchObjectTypeByKeyStrict(keyParam).then((lookup) => {
       if (!active) return;
-      setObjectType(result);
+      if (lookup.status === 'error') {
+        setLoadError(true);
+        setObjectType(null);
+        setLoading(false);
+        return;
+      }
+      setObjectType(lookup.status === 'ok' ? lookup.type : null);
       setLoading(false);
     });
     return () => {
       active = false;
     };
-  }, [keyParam]);
+  }, [keyParam, reloadVersion]);
+
+  // 再試行は押した瞬間に処理中へ倒す（連打で重複取得しない）。
+  const retryLoad = () => {
+    setLoading(true);
+    setReloadVersion((version) => version + 1);
+  };
 
   const handleSubmit = async (values: ObjectTypeFormValues) => {
     setSubmitting(true);
@@ -81,6 +100,13 @@ function EditObjectTypePageBody({ keyParam }: { keyParam: string }) {
     return (
       <EditPageShell title="台帳を編集" compact actions={null}>
         <EditPageLoader />
+      </EditPageShell>
+    );
+  }
+  if (loadError) {
+    return (
+      <EditPageShell title="台帳を編集" compact actions={null}>
+        <LoadFailed message="台帳の読み込みに失敗しました。" onRetry={retryLoad} />
       </EditPageShell>
     );
   }

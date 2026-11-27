@@ -86,6 +86,7 @@ function ObjectTypesPageBody() {
     loading,
     initialized,
     loadError,
+    loadErrorRateLimited,
     pagination,
     pageSizeOptions,
     hasActiveFilters,
@@ -204,6 +205,7 @@ function ObjectTypesPageBody() {
         initialized={initialized}
         loading={loading}
         loadError={loadError}
+        loadErrorRateLimited={loadErrorRateLimited}
         onRetry={retryLoad}
         meta={meta}
         onPageChange={pagination.setPage}

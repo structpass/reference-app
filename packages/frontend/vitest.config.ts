@@ -66,14 +66,16 @@ export default defineConfig({
       //     vitest 3.2.7  = statements 94.01 / branches 88.27 / functions 80.64 / lines 94.01
       //     vitest 4.1.11 = statements 86.43 / branches 82.42 / functions 82.86 / lines 87.62
       //   テストと対象は減っていない（計測方法の変更。4 系は coverage.ignoreEmptyLines も廃止された）。
-      //   旧床は実測に対し最大 7pp の余白があったが、新床は実測の 0.4〜0.9pp 上へ置く＝水準は下げず、
+      //   旧床は実測に対し最大 7pp の余白があったが、新床は実測の 0.4〜0.9pp 下へ置く＝水準は下げず、
       //   実測に対する余白を詰める。判断の理由と対案は docs/decisions の ADR を参照。
       //   測定点 = TZ=UTC・shared build 済みで `pnpm --filter @struct-pass/frontend test:cov`）
+      //   d1525: 実測 st89.44 / br84.97 / fn86.65 / ln90.77（2026-11-26）。床が実測から 1pp 以上
+      //   離れた（ADR 0024 の revisit 条件）ため、床を実測の floor へ置き直した。
       thresholds: {
-        lines: 87,
-        functions: 82,
-        branches: 82,
-        statements: 86,
+        lines: 90,
+        functions: 86,
+        branches: 84,
+        statements: 89,
       },
     },
   },

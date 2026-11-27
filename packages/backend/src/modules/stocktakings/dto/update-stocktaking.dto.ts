@@ -13,9 +13,13 @@ import { OptionalNotNull } from '../../../common/decorators';
 import { CreateStocktakingItemDto } from './create-stocktaking.dto';
 
 export class UpdateStocktakingDto {
-  @ApiPropertyOptional({ description: '棚卸日', example: '2026-03-16' })
+  @ApiPropertyOptional({
+    description: '棚卸日（null は不可。省略は変更しない）',
+    nullable: false,
+    example: '2026-03-16',
+  })
+  @OptionalNotNull()
   @IsString()
-  @IsOptional()
   stocktakingDate?: string;
 
   @ApiPropertyOptional({ description: '倉庫ID' })

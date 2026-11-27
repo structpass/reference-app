@@ -38,7 +38,7 @@ dev-ui-verify/
 chk-ref.cmd
 chk-ref.ps1
 chk-restart.ps1
-# UI 検証の証跡（ref-* のスクショ・判定 JSON。正本は Board の evidence = rete の plans/*.png と同じ扱い）
+# UI 検証の証跡（ref-* のスクショ・判定 JSON。共有の証跡は D:\Dev\evidence\ui に置く）
 plans/ref-*.png
 plans/ref-*.jpg
 plans/ref-*.csv

@@ -17,9 +17,9 @@
 
 ```
         ┌───────┐
-        │  E2E  │  少数 — クリティカルパスのみ
+        │  E2E  │  少数 — クリティカルパス・API エンドポイント全体
        ┌┴───────┴┐
-       │  統合    │  中程度 — API エンドポイント全体
+       │  統合    │  中程度 — 実 DB でしか確かめられない振る舞い（並行性・ロック・保持・移行）
       ┌┴─────────┴┐
       │  ユニット  │  最多 — Service / Controller / コンポーネント
       └───────────┘
@@ -33,22 +33,33 @@
 
 > 件数はモジュール追加のたびに増えるため、本ドキュメントは件数を保管しない。実数は下記コマンドの実行結果で確認する（実数の二重管理を避け drift を防ぐため）。
 >
-> - バックエンド: `pnpm --filter @struct-pass/backend test`（ユニット）/ `pnpm --filter @struct-pass/backend test:e2e`（E2E、DB 起動が前提）
+> - バックエンド: `pnpm --filter @struct-pass/backend test`（ユニット）/ `pnpm --filter @struct-pass/backend test:int`（統合、Docker 起動が前提）/ `pnpm --filter @struct-pass/backend test:e2e`（E2E、DB 起動が前提）
 > - フロントエンド: `pnpm --filter @struct-pass/frontend test`（ユニット）/ `pnpm --filter @struct-pass/frontend test:e2e`（E2E、frontend と rete の起動が前提）
 
 件数を「過去に達成した数」として引用しないでください。テストは増減するため、**現在の全件成功の根拠になるのは、その時点で実行して得た結果**だけです。
 
 ### バックエンド（Jest）
 
-| 種別           | 対象                                                                |
-| -------------- | ------------------------------------------------------------------- |
-| ユニットテスト | Service, Controller, Guard, Interceptor, Filter, Mapper, Repository |
-| E2E テスト     | API エンドポイント全体（認証、CRUD、権限検証）                      |
+| 種別           | 対象                                                                        | 実行コマンド                                  |
+| -------------- | --------------------------------------------------------------------------- | --------------------------------------------- |
+| ユニットテスト | Service, Controller, Guard, Interceptor, Filter, Mapper, Repository         | `pnpm --filter @struct-pass/backend test`     |
+| 統合テスト     | 実 DB（Postgres）でしか確かめられない振る舞い（並行性・ロック・保持・移行） | `pnpm --filter @struct-pass/backend test:int` |
+| E2E テスト     | API エンドポイント全体（認証、CRUD、権限検証）                              | `pnpm --filter @struct-pass/backend test:e2e` |
 
 **テストファイルの配置**:
 
 - ユニット: `src/**/*.spec.ts`（テスト対象と同じディレクトリ）
+- 統合: `test/**/*.int-spec.ts`（`test/jest-integration.json`。1 ファイルずつ順に走らせる）
 - E2E: `test/**/*.e2e-spec.ts`（プロジェクトルートの test/ ディレクトリ）
+
+### 統合テスト（test:int）
+
+ユニットでは確かめられない、実際の Postgres を相手にしないと分からない振る舞い（並行性・排他制御・保持期限・マイグレーション）を確かめる層。
+
+- **前提**: Docker（Testcontainers が自分でコンテナを立てる。手元の開発 DB は使わない）。
+- **設定**: `packages/backend/test/jest-integration.json`（`*.int-spec.ts` を対象・`maxWorkers: 1`・タイムアウト 180 秒）。
+- **CI**: `.github/workflows/deploy.yml` の `integration` ジョブが `test:int` を実行し、配布（deploy）の必須条件に入っている。ジョブは `docker info` で Docker の準備を先に確かめ、「Docker が無い」と「回帰で赤い」を切り分けられるようにしている。
+- **何をここへ置くか**: 1 本の要求の正しさはユニットで足りるので持ち込まず、**実 DB でしか確かめられない振る舞い**を置く。具体的には、排他制御（文書ロック・在庫の同時更新）、採番の重複、削除と参照の競合、保持期限の境界、マイグレーションの適用結果（`user-status-migration`）、状態遷移が DB と結合して正しいこと（`user-status-flow`）、取消が在庫を戻すこと（`stock-cancel-quantity`）。
 
 ### フロントエンド（Vitest）
 
@@ -83,7 +94,7 @@ CI（`.github/workflows/deploy.yml` の `test` ジョブ）は両パッケージ
 
 床が効くのは、計測そのものが動いている時だけです。**backend は `jest.coverageProvider: "v8"`** を使います（d1370・[ADR 0048](../decisions/0048-backend-coverage-provider-v8.md)）。ts-jest の変換では babel 系の計測（istanbul）が入らず、`--coverage` が「All files 0/0」で成功して床が素通りしていました。v8 は Node 内蔵の計測で、変換器に依存しません。frontend は vitest の `coverage.provider: 'v8'`（既存）。
 
-床は実測の 1〜2pp 下に置きます（整数へ丸める。回帰だけを落とし、計測の揺れで落とさないため）。CI と手元は同じ Node 版（`.nvmrc`）で走らせます。**生成物（`coverage/`・`dist/`）は分母から外します**（製品コードではないため。入ると環境によって「何を測った数字か」が変わります）。
+床は実測を下回る整数（floor 以下）に置きます。回帰だけを落とし、計測の揺れでは落とさないためです。実測からどれだけ下へ置くかはパッケージごとに ADR で決めます（frontend は 1pp 未満へ詰める・ADR 0024、backend は 1〜2pp・ADR 0048）。CI と手元は同じ Node 版（`.nvmrc`）で走らせます。**生成物（`coverage/`・`dist/`）は分母から外します**（製品コードではないため。入ると環境によって「何を測った数字か」が変わります）。
 
 ### なぜ 80% を目安にするか
 
@@ -185,6 +196,7 @@ CI（`.github/workflows/deploy.yml` の `test` ジョブ）は両パッケージ
 # バックエンド
 pnpm --filter @struct-pass/backend test          # ユニットテスト
 pnpm --filter @struct-pass/backend test:cov      # カバレッジ付き
+pnpm --filter @struct-pass/backend test:int      # 統合テスト（Docker の起動が前提）
 pnpm --filter @struct-pass/backend test:e2e      # E2E テスト
 
 # フロントエンド

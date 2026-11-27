@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PaginationMeta, TableId } from '@struct-pass/shared';
 import { useTablePaginationPreference } from '@/features/list-preferences';
+import { isRateLimitError } from '@/lib/error-utils';
 import { useCrudApi } from './use-crud-api';
 import { usePagination, type PaginationState } from './use-pagination';
 
@@ -77,6 +78,8 @@ export function useListPage<T>(options: UseListPageOptions<T>) {
   const [customLoading, setCustomLoading] = useState(true);
   const [customInitialized, setCustomInitialized] = useState(false);
   const [customLoadError, setCustomLoadError] = useState(false);
+  /** 差し替えた取得の失敗が 429 だったか（d1519）。失敗表示の文言をその失敗自身で決める。 */
+  const [customLoadErrorRateLimited, setCustomLoadErrorRateLimited] = useState(false);
   /**
    * 取得手順が一覧と一緒に返した、その画面固有の付帯情報。自由定義の台帳の一覧は、
    * 明細と一緒に届いた台帳定義（項目定義・台帳名）を画面へ渡す。res を返さない取得手順では null。
@@ -120,10 +123,13 @@ export function useListPage<T>(options: UseListPageOptions<T>) {
       setCustomMeta(result.meta);
       setCustomRes(result.res ?? null);
       setCustomLoadError(false);
-    } catch {
+      setCustomLoadErrorRateLimited(false);
+    } catch (err) {
       if (generation !== generationRef.current) return;
       // 失敗時の既存の行・件数は消さない（useCrudApi と同じ扱い）
       setCustomLoadError(true);
+      // d1519: この失敗自身が 429 かで、失敗表示の文言を決める。
+      setCustomLoadErrorRateLimited(isRateLimitError(err));
     } finally {
       if (generation === generationRef.current) {
         setCustomLoading(false);
@@ -178,6 +184,7 @@ export function useListPage<T>(options: UseListPageOptions<T>) {
     loading: customFetch ? customLoading : crud.loading,
     initialized: customFetch ? customInitialized : crud.initialized,
     loadError: customFetch ? customLoadError : crud.loadError,
+    loadErrorRateLimited: customFetch ? customLoadErrorRateLimited : crud.loadErrorRateLimited,
     /** 取得手順が返した付帯情報（res を返す取得手順だけ）。標準の一覧と初期値は null。
      *  失敗時は直前の値を保つ（行・件数を消さない扱いに合わせる）。 */
     res: customFetch ? customRes : null,

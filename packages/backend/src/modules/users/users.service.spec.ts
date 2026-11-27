@@ -93,6 +93,32 @@ describe('UsersService', () => {
     });
   });
 
+  describe('findProfileById', () => {
+    it('公開形（UserResponseDto）へ写して返すこと（oidcLinked / allowOidcLink を含む・d1478）', async () => {
+      mockRepo.findById.mockResolvedValue(mockUser);
+
+      const result = await service.findProfileById('user-uuid-1');
+
+      expect(result).toMatchObject({
+        id: mockUser.id,
+        name: mockUser.name,
+        email: mockUser.email,
+        oidcLinked: mockUser.oidcSub !== null,
+        allowOidcLink: mockUser.allowOidcLink,
+      });
+      // 内部のリンクキー・入場券の世代は公開しない。
+      expect(result).not.toHaveProperty('oidcSub');
+      expect(result).not.toHaveProperty('sessionVersion');
+      expect(mockRepo.findById).toHaveBeenCalledWith('user-uuid-1');
+    });
+
+    it('ユーザーが見つからない場合にnullを返すこと', async () => {
+      mockRepo.findById.mockResolvedValue(null);
+
+      await expect(service.findProfileById('non-existent')).resolves.toBeNull();
+    });
+  });
+
   describe('findByEmail', () => {
     it('Repository.findByEmail を呼んで結果を返すこと', async () => {
       mockRepo.findByEmail.mockResolvedValue(mockUser);

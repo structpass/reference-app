@@ -19,6 +19,7 @@ services:
       # 未設定（reference 単体運用）でも {$RETE_DOMAIN} site block が空キーにならず caddy が正常起動する
       # （空文字だと parse error で caddy が crash loop し既存 site ごと全断する・caddy validate 実測）。
       RETE_DOMAIN: ${RETE_DOMAIN:-http://rete-unset.invalid}
+      # 報告管理（gmis）は公開対象外（d1505・d1506）。gmis の site とドメイン変数は置かない。
     depends_on:
       frontend:
         condition: service_healthy

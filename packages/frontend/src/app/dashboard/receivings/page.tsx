@@ -63,6 +63,7 @@ function ReceivingsPageBody() {
     meta,
     loading,
     loadError,
+    loadErrorRateLimited,
     initialized,
     pagination,
     pageSizeOptions,
@@ -103,6 +104,7 @@ function ReceivingsPageBody() {
         initialized={initialized}
         loading={loading}
         loadError={loadError}
+        loadErrorRateLimited={loadErrorRateLimited}
         onRetry={retryLoad}
         meta={meta}
         onPageChange={pagination.setPage}

@@ -34,6 +34,7 @@ const mockRepo = {
   findById: jest.fn(),
   findByIdWithLines: jest.fn(),
   lockByIdWithLinesInTx: jest.fn(),
+  lockByIdWithProductInTx: jest.fn(),
   findByIdWithRelations: jest.fn(),
   findManyPaginated: jest.fn(),
   findManyForExport: jest.fn(),
@@ -249,9 +250,16 @@ describe('ShipmentsService', () => {
     it('DRAFT出荷を確定しDTO shape を返すこと', async () => {
       const withLines = {
         ...mockShipmentEntity,
-        lines: [{ productId: 'prod-1', actualQty: 10, plannedQty: 10 }],
+        lines: [
+          {
+            productId: 'prod-1',
+            actualQty: 10,
+            plannedQty: 10,
+            product: { id: 'prod-1', code: 'P-001', name: '商品A', unit: '個' },
+          },
+        ],
       };
-      mockRepo.lockByIdWithLinesInTx.mockResolvedValue(withLines);
+      mockRepo.lockByIdWithProductInTx.mockResolvedValue(withLines);
       mockRepo.updateStatusInTx.mockResolvedValue({ ...mockShipmentEntity, status: 'CONFIRMED' });
       mockStocksService.adjustStock.mockResolvedValue({ quantityBefore: 100, quantityAfter: 90 });
 
@@ -276,9 +284,16 @@ describe('ShipmentsService', () => {
     it('actualQtyがnullの場合にplannedQtyを使用すること', async () => {
       const withLines = {
         ...mockShipmentEntity,
-        lines: [{ productId: 'prod-1', actualQty: null, plannedQty: 15 }],
+        lines: [
+          {
+            productId: 'prod-1',
+            actualQty: null,
+            plannedQty: 15,
+            product: { id: 'prod-1', code: 'P-001', name: '商品A', unit: '個' },
+          },
+        ],
       };
-      mockRepo.lockByIdWithLinesInTx.mockResolvedValue(withLines);
+      mockRepo.lockByIdWithProductInTx.mockResolvedValue(withLines);
       mockRepo.updateStatusInTx.mockResolvedValue({ ...mockShipmentEntity, status: 'CONFIRMED' });
       mockStocksService.adjustStock.mockResolvedValue({ quantityBefore: 100, quantityAfter: 85 });
 
@@ -298,9 +313,16 @@ describe('ShipmentsService', () => {
     it('在庫不足の場合に警告を返すこと', async () => {
       const withLines = {
         ...mockShipmentEntity,
-        lines: [{ productId: 'prod-1', actualQty: 10, plannedQty: 10 }],
+        lines: [
+          {
+            productId: 'prod-1',
+            actualQty: 10,
+            plannedQty: 10,
+            product: { id: 'prod-1', code: 'P-001', name: '商品A', unit: '個' },
+          },
+        ],
       };
-      mockRepo.lockByIdWithLinesInTx.mockResolvedValue(withLines);
+      mockRepo.lockByIdWithProductInTx.mockResolvedValue(withLines);
       mockRepo.updateStatusInTx.mockResolvedValue({ ...mockShipmentEntity, status: 'CONFIRMED' });
       // ロック取得後の quantityBefore(5) が出荷数(10) を下回るため在庫不足警告（CODE-H2）
       mockStocksService.adjustStock.mockResolvedValue({ quantityBefore: 5, quantityAfter: -5 });
@@ -309,16 +331,44 @@ describe('ShipmentsService', () => {
 
       expect(result.warnings).toBeDefined();
       expect(result.warnings).toHaveLength(1);
+      // コードと名前で返す（商品 ID だけでは、どの商品が足りないのか画面で分からない・d1477）。
+      expect(result.warnings?.[0]).toContain('P-001');
+      expect(result.warnings?.[0]).toContain('商品A');
+      expect(result.warnings?.[0]).toMatch(/在庫不足/);
+    });
+
+    it('明細に商品が載っていれば、警告はコードと名前で返すこと（d1477）', async () => {
+      const withLines = {
+        ...mockShipmentEntity,
+        lines: [
+          {
+            productId: 'prod-1',
+            actualQty: 10,
+            plannedQty: 10,
+            product: { id: 'prod-1', code: 'PRD-001', name: 'テスト商品', unit: '個' },
+          },
+        ],
+      };
+      mockRepo.lockByIdWithProductInTx.mockResolvedValue(withLines);
+      mockRepo.updateStatusInTx.mockResolvedValue({ ...mockShipmentEntity, status: 'CONFIRMED' });
+      mockStocksService.adjustStock.mockResolvedValue({ quantityBefore: 5, quantityAfter: -5 });
+
+      const result = await service.confirm(1, 'user-1');
+
+      // 人が読める形（コードと名前）で返す。
+      expect(result.warnings?.[0]).toContain('PRD-001 テスト商品');
+      expect(result.warnings?.[0]).toContain('現在庫: 5');
+      expect(result.warnings?.[0]).toContain('出荷数: 10');
     });
 
     it('DRAFT以外はBadRequestExceptionをスローすること', async () => {
-      mockRepo.lockByIdWithLinesInTx.mockResolvedValue({ ...mockShipment, status: 'CONFIRMED' });
+      mockRepo.lockByIdWithProductInTx.mockResolvedValue({ ...mockShipment, status: 'CONFIRMED' });
 
       await expect(service.confirm(1, 'user-1')).rejects.toThrow(BadRequestException);
     });
 
     it('存在しない場合にNotFoundExceptionをスローすること', async () => {
-      mockRepo.lockByIdWithLinesInTx.mockResolvedValue(null);
+      mockRepo.lockByIdWithProductInTx.mockResolvedValue(null);
 
       await expect(service.confirm(999, 'user-1')).rejects.toThrow(NotFoundException);
     });
@@ -422,8 +472,13 @@ describe('ShipmentsService', () => {
     });
 
     it('確定と取消が同じ数量の逆符号になること（actualQty null / plannedQty 5）', async () => {
-      const line = { productId: 'prod-1', actualQty: null, plannedQty: 5 };
-      mockRepo.lockByIdWithLinesInTx.mockResolvedValue({
+      const line = {
+        productId: 'prod-1',
+        actualQty: null,
+        plannedQty: 5,
+        product: { id: 'prod-1', code: 'P-001', name: '商品A', unit: '個' },
+      };
+      mockRepo.lockByIdWithProductInTx.mockResolvedValue({
         ...mockShipment,
         status: 'DRAFT',
         lines: [line],

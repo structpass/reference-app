@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { buttonVariants } from '@/components/ui/button';
 import toast from 'react-hot-toast';
 import { resolveHttpUrl } from '@/lib/url-guard';
+import { clearReadCacheEntries } from '@/lib/read-cache-store';
 
 // identity SoT は rete (OIDC IdP)。reference は OIDC RP なので、
 // ログインは backend の OIDC エンドポイントへの「フルページ遷移」で開始する。
@@ -23,6 +24,13 @@ function LoginForm() {
   // dashboard で plains/island に切り替えてログアウトした際の data-theme 残留対策。
   useEffect(() => {
     document.documentElement.dataset.theme = 'default';
+  }, []);
+
+  useEffect(() => {
+    // d1468: ログイン画面へ来た時点で読み取りの控えを捨てる。
+    // 身元が変わる経路（別の人が同じブラウザでログインし直す・SSO のやり直し）で、
+    // 前の利用者の権限・設定が寿命内（最大 30 秒）に読み戻るのを防ぐ。
+    clearReadCacheEntries();
   }, []);
 
   useEffect(() => {

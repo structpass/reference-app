@@ -267,6 +267,17 @@ Rete 構想（`memory/structpass/vision_rete.md`）が進行し Comm/Chat アド
 
 ---
 
+## §7.5 依存の脆弱性（監査ゲート）
+
+- **配備を止めるのは high 以上**（`.github/workflows/deploy.yml` の test ジョブが `pnpm audit --audit-level=high` を実行する）。
+- **配備する側（prod 依存）の moderate も止める**（`pnpm audit --prod --audit-level=moderate`）。利用者の経路に載る依存の moderate を、手元の点検に頼らずに塞ぐため（d1522 の next 15.5.28 の 3 件は prod 依存で、手元で見つけた）。
+- **開発・ビルド時だけの moderate は止めない**。全依存の moderate は CI で報告だけ残す（`Audit (all dependencies, moderate report only)`）。`continue-on-error` で赤にしない。lint・test・CLI の経路にだけ届く勧告や、上流に修正版が無い期間で配備を詰まらせないため。
+- **据え置きの判断**: 開発・ビルド時だけの moderate は、実害（exploit 可能か）を読んだうえで framework の major 更新に合わせて解消する（ADR 0012）。prod 依存の moderate は実害の有無にかかわらず止める（監査は実害を入力にできないため）。
+- **例外は記録してから**: 修正版が無く据え置く時は `pnpm.auditConfig.ignoreGhsas` に登録し、ADR に理由と revisit 条件を残す。例外は開発・ビルド時だけの依存に限る（ADR 0041）。prod 依存で例外が要る時は、ADR 0012・0041 の線引きを見直す ADR を先に置く（据え置きの可否から決める）。
+- **見直しの合図**: prod 依存の moderate に修正版が出た時、framework の major 更新時、監査の裁定（severity の変更・勧告の追加）があった時（ADR 0060）。
+
+---
+
 ## §8 SSO 移行と本番ハードニング backlog（2026-05-30）
 
 Step4（OIDC SSO 一本化）で確定した移行制約と、MVP では不発火だが本番稼働前に対応する hardening を記録する。設計判断の根拠は rete リポの `docs/decisions/0005`〜`0012`。

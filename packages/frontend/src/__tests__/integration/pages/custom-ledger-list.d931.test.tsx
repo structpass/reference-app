@@ -9,6 +9,8 @@ import { server } from '../../mocks/server';
 import { http, HttpResponse } from 'msw';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi } from 'vitest';
+import toast from 'react-hot-toast';
+import { RATE_LIMIT_MESSAGE } from '@/lib/rate-limit-message';
 import CustomLedgerPage from '@/app/dashboard/custom/[key]/page';
 
 vi.mock('next/navigation', () => ({
@@ -198,5 +200,23 @@ describe('自由定義の台帳の一覧 (d931)', () => {
     await waitFor(() => expect(screen.getByText('一覧の取得に失敗しました。')).toBeInTheDocument());
     expect(screen.queryByText('指定された台帳は見つかりませんでした。')).not.toBeInTheDocument();
     expect(screen.queryByText('仕入先A')).not.toBeInTheDocument();
+  });
+
+  it('429 の時は、失敗の表示も toast も「少し待ってから再試行」になる（d1519）', async () => {
+    // 台帳定義と明細の両方が 429。失敗の案内が 2 つに割れないことを見る。
+    const tooMany = () =>
+      HttpResponse.json(
+        { success: false, error: { code: 'TOO_MANY_REQUESTS', message: 'busy' } },
+        { status: 429 },
+      );
+    server.use(
+      http.get(apiPath('/object-types/:key/records'), tooMany),
+      http.get(apiPath('/object-types/:key'), tooMany),
+    );
+
+    render(<CustomLedgerPage params={resolvedParams({ key: 'supplier-score' })} />);
+
+    await waitFor(() => expect(screen.getByText(RATE_LIMIT_MESSAGE)).toBeInTheDocument());
+    expect(toast.error).toHaveBeenCalledWith(RATE_LIMIT_MESSAGE);
   });
 });

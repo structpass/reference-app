@@ -1,6 +1,26 @@
 import request from 'supertest';
 import { INestApplication } from '@nestjs/common';
+import type { User } from '@struct-pass/shared';
 import { createE2EApp, issueToken, resolveSeedAccount, SEED_EMAILS } from './helpers/auth.helper';
+
+/**
+ * shared の `User` 型が約束する鍵の一覧（d1478）。
+ *
+ * 型注釈を `Record<keyof User, true>` にしておくと、shared 側に項目が増えた時にこの定義が
+ * 型エラーになって気づける（鍵を素の配列で並べると、増えても古いまま緑になる）。
+ */
+const SHARED_USER_KEYS: Record<keyof User, true> = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  status: true,
+  oidcLinked: true,
+  allowOidcLink: true,
+  lastLoginAt: true,
+  createdAt: true,
+  updatedAt: true,
+};
 
 /**
  * 認証セッション E2Eテスト（Cookie方式 / SSO 一本化後）
@@ -45,6 +65,27 @@ describe('認証セッション (e2e)', () => {
       expect(res.body.success).toBe(true);
       expect(res.body.data.email).toBe(adminEmail);
       expect(res.body.data.role).toBe('SYS_ADMIN');
+    });
+
+    // d1478: 画面は応答を shared の `User` 型で受けて読む。以前は oidcLinked / allowOidcLink /
+    // lastLoginAt が応答に無く、画面は undefined を静かに読んでいた（例外にならないため気づけない）。
+    // お手本は shared の `User` 型そのものから取り出す（鍵を手で並べると、shared 側に項目が増えた時に
+    // この検査だけが古いまま緑になる）。
+    it('応答が shared の User 型と同じ鍵（oidcLinked / allowOidcLink / lastLoginAt を含む）を持つこと（d1478）', async () => {
+      const token = await issueToken(app, SEED_EMAILS.admin);
+
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/auth/me')
+        .set('Cookie', `sp_access_token=${token}`)
+        .expect(200);
+
+      expect(Object.keys(res.body.data).sort()).toEqual(
+        (Object.keys(SHARED_USER_KEYS) as (keyof typeof SHARED_USER_KEYS)[]).sort(),
+      );
+      expect(typeof res.body.data.oidcLinked).toBe('boolean');
+      expect(typeof res.body.data.allowOidcLink).toBe('boolean');
+      // oidc_sub の生値は DTO 境界で公開しない。
+      expect(res.body.data).not.toHaveProperty('oidcSub');
     });
 
     it('Bearerヘッダーでもプロファイルを取得できること（フォールバック）', async () => {

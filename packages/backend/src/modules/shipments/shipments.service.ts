@@ -162,7 +162,7 @@ export class ShipmentsService {
     // ロック後に読んだ status が DRAFT の時だけ計上するため、同一伝票の並行 confirm は
     // 2 件目が DRAFT 判定に失敗し、既存の業務エラー（BadRequestException）になる。
     const entity = await this.repo.runInTransaction(async (tx) => {
-      const existing = await this.repo.lockByIdWithLinesInTx(tx, id);
+      const existing = await this.repo.lockByIdWithProductInTx(tx, id);
 
       if (!existing) {
         throw new NotFoundException('Shipment not found');
@@ -195,9 +195,9 @@ export class ShipmentsService {
           );
 
           if (quantityBefore < qty) {
-            warnings.push(
-              `商品 ${line.productId}: 在庫不足 (現在庫: ${quantityBefore}, 出荷数: ${qty})`,
-            );
+            // 人が読める形で返す（商品コードと名前。コードが無ければ ID で代替する・d1477）。
+            const label = `${line.product.code} ${line.product.name}`;
+            warnings.push(`商品 ${label}: 在庫不足 (現在庫: ${quantityBefore}, 出荷数: ${qty})`);
           }
         }
       }

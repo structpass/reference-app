@@ -44,8 +44,8 @@ function SystemSettingsPageBody() {
     setSaving(true);
     try {
       await bulkUpdate(dirtyKeys.map((key) => ({ key, value: drafts[key] })));
-      // SystemConfig も同セッションで即時反映するため reload
-      await reloadPublicConfig();
+      // SystemConfig も同セッションで即時反映するため reload（d1434: 控えを飛ばして取り直す）
+      await reloadPublicConfig({ force: true });
       toast.success(`${dirtyKeys.length}件の設定を保存しました`);
     } catch (e) {
       const message = e instanceof Error ? e.message : '保存に失敗しました';

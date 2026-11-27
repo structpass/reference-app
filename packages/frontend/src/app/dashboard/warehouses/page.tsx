@@ -58,6 +58,7 @@ function WarehousesPageBody() {
     meta,
     loading,
     loadError,
+    loadErrorRateLimited,
     initialized,
     pagination,
     pageSizeOptions,
@@ -98,6 +99,7 @@ function WarehousesPageBody() {
         initialized={initialized}
         loading={loading}
         loadError={loadError}
+        loadErrorRateLimited={loadErrorRateLimited}
         onRetry={retryLoad}
         meta={meta}
         onPageChange={pagination.setPage}

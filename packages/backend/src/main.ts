@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 import { validateDatabasePoolLimits } from './common/config/env-validation';
+import { assertRedirectableHttpUrl } from './common/helpers';
 
 const REQUIRED_ENV_VARS = [
   'DATABASE_URL',
@@ -16,28 +17,6 @@ const REQUIRED_ENV_VARS = [
   'OIDC_CLIENT_SECRET',
   'OIDC_REDIRECT_URI',
 ];
-
-/**
- * 外部へ遷移させる URL（OIDC の redirect 先）が、絶対 http(s) URL で userinfo を含まないことを検証する。
- *
- * 単純な `^https?://` 前方一致 regex は userinfo 偽装（https://user@evil.com）で host が別 origin に化ける
- * 経路を素通りさせるため、WHATWG `new URL()` で parse して protocol と userinfo を見る（rete-auth-0010 item3）。
- * 設定されている時だけ呼ぶ（未設定は呼び出し側の任意・必須判断に委ねる）。
- */
-function assertRedirectableHttpUrl(name: string, value: string): void {
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new Error(`${name} must be an absolute http(s) URL (got: ${value}).`);
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`${name} must start with http:// or https:// (got: ${value}).`);
-  }
-  if (parsed.username || parsed.password) {
-    throw new Error(`${name} must not contain userinfo (user:pass@host) (got: ${value}).`);
-  }
-}
 
 export function validateEnv(): void {
   const missing = REQUIRED_ENV_VARS.filter((key) => !process.env[key]);

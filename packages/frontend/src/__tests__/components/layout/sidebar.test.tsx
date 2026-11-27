@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Sidebar } from '@/components/layout/sidebar';
 import { invalidateObjectTypeCatalog } from '@/features/custom-ledger/lib/catalog-events';
 
-/** render ヘルパー: fetchObjectTypes の解決（useEffect の setCustomItems 発火）を act 内で flush し、
+/** render ヘルパー: 台帳一覧の取得（useEffect の setCustomItems 発火）を act 内で flush し、
  * 「An update to Sidebar was not wrapped in act」警告を消す（ref-0077）。 */
 async function renderSidebar() {
   render(<Sidebar />);
@@ -40,18 +40,17 @@ let mockCanViewObjectTypes = true;
 let mockCanViewDynamic = true;
 
 // ref-0077: 動的台帳の取得を mock（既定は空＝静的メニューのみ）。
-const { fetchObjectTypesMock } = vi.hoisted(() => ({
-  fetchObjectTypesMock: vi.fn(),
+const { fetchObjectTypesStrictMock } = vi.hoisted(() => ({
+  fetchObjectTypesStrictMock: vi.fn(),
 }));
 vi.mock('@/features/custom-ledger/lib/api', () => ({
-  fetchObjectTypes: fetchObjectTypesMock,
-  fetchObjectTypesStrict: fetchObjectTypesMock,
+  fetchObjectTypesStrict: fetchObjectTypesStrictMock,
 }));
 
 describe('Sidebar', () => {
   beforeEach(() => {
-    fetchObjectTypesMock.mockReset();
-    fetchObjectTypesMock.mockResolvedValue([]);
+    fetchObjectTypesStrictMock.mockReset();
+    fetchObjectTypesStrictMock.mockResolvedValue([]);
     mockCanViewObjectTypes = true;
     mockCanViewDynamic = true;
   });
@@ -117,7 +116,7 @@ describe('Sidebar', () => {
   });
 
   it('preset catalogのname/icon/sortOrderだけを反映し、routeはcanonicalを維持すること', async () => {
-    fetchObjectTypesMock.mockResolvedValue([
+    fetchObjectTypesStrictMock.mockResolvedValue([
       {
         id: 1,
         key: 'product',
@@ -171,7 +170,7 @@ describe('Sidebar', () => {
   });
 
   it('preset catalogが部分応答でも欠落分をcanonical fallbackで補うこと', async () => {
-    fetchObjectTypesMock.mockResolvedValue([
+    fetchObjectTypesStrictMock.mockResolvedValue([
       {
         id: 1,
         key: 'category',
@@ -210,7 +209,7 @@ describe('Sidebar', () => {
   });
 
   it('自由定義の台帳がマスタ管理の末尾に名前とアイコン付きで並ぶこと（ref-0077 criteria 1）', async () => {
-    fetchObjectTypesMock.mockResolvedValue([
+    fetchObjectTypesStrictMock.mockResolvedValue([
       {
         id: 10,
         key: 'supplier-score',
@@ -233,7 +232,7 @@ describe('Sidebar', () => {
   });
 
   it('プリセット種別は動的項目へ出ない（二重表示しない・ref-0077 criteria 3）', async () => {
-    fetchObjectTypesMock.mockResolvedValue([
+    fetchObjectTypesStrictMock.mockResolvedValue([
       {
         id: 1,
         key: 'product',
@@ -265,14 +264,14 @@ describe('Sidebar', () => {
   });
 
   it('台帳の取得に失敗しても左メニューが表示され既存の項目が消えないこと（ref-0077 criteria 4）', async () => {
-    fetchObjectTypesMock.mockRejectedValue(new Error('boom'));
+    fetchObjectTypesStrictMock.mockRejectedValue(new Error('boom'));
     await renderSidebar();
 
     // 静的項目は表示されたまま
     expect(screen.getByText('商品')).toBeInTheDocument();
     expect(screen.getByText('権限設定')).toBeInTheDocument();
     // fetch が実行され、reject が sidebar 側の catch で吸収されるまで待つ
-    await waitFor(() => expect(fetchObjectTypesMock).toHaveBeenCalled());
+    await waitFor(() => expect(fetchObjectTypesStrictMock).toHaveBeenCalled());
     await vi.waitFor(() => {
       // 動的項目は出ない（取得失敗＝空）
       expect(screen.queryByText('仕入先評価')).not.toBeInTheDocument();
@@ -280,7 +279,7 @@ describe('Sidebar', () => {
   });
 
   it('アイコンが未知・未設定でも既定の絵柄で表示され壊れないこと（ref-0077 criteria 6）', async () => {
-    fetchObjectTypesMock.mockResolvedValue([
+    fetchObjectTypesStrictMock.mockResolvedValue([
       {
         id: 12,
         key: 'unknown-icon',
@@ -311,7 +310,7 @@ describe('Sidebar', () => {
   });
 
   it('静的な object-types 権限が無くても動的台帳権限があれば左メニューに出る', async () => {
-    fetchObjectTypesMock.mockResolvedValue([
+    fetchObjectTypesStrictMock.mockResolvedValue([
       {
         id: 10,
         key: 'supplier-score',
@@ -334,7 +333,7 @@ describe('Sidebar', () => {
   });
 
   it('動的台帳の閲覧権限が無いと左メニューに出ない', async () => {
-    fetchObjectTypesMock.mockResolvedValue([
+    fetchObjectTypesStrictMock.mockResolvedValue([
       {
         id: 10,
         key: 'supplier-score',
@@ -349,13 +348,13 @@ describe('Sidebar', () => {
     mockCanViewDynamic = false;
     await renderSidebar();
 
-    await waitFor(() => expect(fetchObjectTypesMock).toHaveBeenCalled());
+    await waitFor(() => expect(fetchObjectTypesStrictMock).toHaveBeenCalled());
     expect(screen.queryByText('仕入先評価')).not.toBeInTheDocument();
     expect(screen.getByText('商品')).toBeInTheDocument();
   });
 
   it('動的台帳は sortOrder の並び順で並ぶ（ref-0077 criteria 1）', async () => {
-    fetchObjectTypesMock.mockResolvedValue([
+    fetchObjectTypesStrictMock.mockResolvedValue([
       {
         id: 21,
         key: 'z-ledger',
@@ -395,11 +394,11 @@ describe('Sidebar', () => {
   // v2-273: 台帳の作成・編集後に Sidebar は再 mount されない（dashboard 共通レイアウトが保持する）。
   // mutation 側の通知で catalog を取り直し、保存結果が同じセッションの左メニューへ出ることを固定する。
   it('台帳の保存通知で catalog を取り直し、新規台帳が左メニューへ出ること（v2-273 criteria 1）', async () => {
-    fetchObjectTypesMock.mockResolvedValueOnce([]);
+    fetchObjectTypesStrictMock.mockResolvedValueOnce([]);
     await renderSidebar();
     expect(screen.queryByText('新規台帳')).not.toBeInTheDocument();
 
-    fetchObjectTypesMock.mockResolvedValueOnce([
+    fetchObjectTypesStrictMock.mockResolvedValueOnce([
       {
         id: 30,
         key: 'new-ledger',
@@ -417,18 +416,18 @@ describe('Sidebar', () => {
     });
 
     await waitFor(() => expect(screen.getByText('新規台帳')).toBeInTheDocument());
-    expect(fetchObjectTypesMock).toHaveBeenCalledTimes(2);
+    expect(fetchObjectTypesStrictMock).toHaveBeenCalledTimes(2);
     expect(screen.getByText('新規台帳').closest('a')?.getAttribute('href')).toBe(
       '/dashboard/custom/new-ledger',
     );
   });
 
   it('保存通知でも閲覧権限の無い台帳は左メニューへ出ないこと（v2-273 criteria 2・fail-closed 維持）', async () => {
-    fetchObjectTypesMock.mockResolvedValueOnce([]);
+    fetchObjectTypesStrictMock.mockResolvedValueOnce([]);
     await renderSidebar();
 
     mockCanViewDynamic = false;
-    fetchObjectTypesMock.mockResolvedValueOnce([
+    fetchObjectTypesStrictMock.mockResolvedValueOnce([
       {
         id: 31,
         key: 'hidden-ledger',
@@ -445,13 +444,13 @@ describe('Sidebar', () => {
       await Promise.resolve();
     });
 
-    await waitFor(() => expect(fetchObjectTypesMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(fetchObjectTypesStrictMock).toHaveBeenCalledTimes(2));
     expect(screen.queryByText('権限なし台帳')).not.toBeInTheDocument();
     expect(screen.getByText('商品')).toBeInTheDocument();
   });
 
   it('unmount 後は保存通知を受けても catalog を取り直さないこと', async () => {
-    fetchObjectTypesMock.mockResolvedValueOnce([]);
+    fetchObjectTypesStrictMock.mockResolvedValueOnce([]);
     const view = render(<Sidebar />);
     await act(async () => {
       await Promise.resolve();
@@ -463,6 +462,6 @@ describe('Sidebar', () => {
       await Promise.resolve();
     });
 
-    expect(fetchObjectTypesMock).toHaveBeenCalledTimes(1);
+    expect(fetchObjectTypesStrictMock).toHaveBeenCalledTimes(1);
   });
 });

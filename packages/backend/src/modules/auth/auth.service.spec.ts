@@ -4,6 +4,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
+import { toUserResponse } from '../users/users.mapper';
 import { makeUserEntity } from '@/__tests__/factories';
 
 const mockUser = makeUserEntity({
@@ -16,6 +17,7 @@ const mockUser = makeUserEntity({
 
 const mockUsersService = {
   findById: jest.fn(),
+  findProfileById: jest.fn(),
 };
 
 const mockJwtService = {
@@ -84,7 +86,7 @@ describe('AuthService', () => {
 
   describe('getProfile', () => {
     it('ユーザープロフィールを返すこと（passwordHash/username 非含有）', async () => {
-      mockUsersService.findById.mockResolvedValue(mockUser);
+      mockUsersService.findProfileById.mockResolvedValue(toUserResponse(mockUser));
 
       const result = await service.getProfile('user-uuid-1');
 
@@ -94,14 +96,65 @@ describe('AuthService', () => {
         name: mockUser.name,
         role: mockUser.role,
         status: mockUser.status,
+        // 画面が shared の `User` 型で受けて読む項目（以前は応答に無く undefined になっていた）。
+        oidcLinked: mockUser.oidcSub !== null,
+        allowOidcLink: mockUser.allowOidcLink,
+        lastLoginAt: mockUser.lastLoginAt,
         createdAt: mockUser.createdAt,
         updatedAt: mockUser.updatedAt,
       });
       expect(result).not.toHaveProperty('username');
+      expect(mockUsersService.findProfileById).toHaveBeenCalledWith('user-uuid-1');
+    });
+
+    it('応答の形が利用者の作成・更新の応答（UserResponseDto）と一致すること（d1478）', async () => {
+      mockUsersService.findProfileById.mockResolvedValue(toUserResponse(mockUser));
+
+      const profile = await service.getProfile('user-uuid-1');
+
+      // 型の約束（UserProfileResponseDto は UserResponseDto の別名）と実体の応答を同じ鍵集合で比べる。
+      // oidcSub / sessionVersion は DTO 境界で公開しない（内部のリンクキー・入場券の世代）。
+      expect(Object.keys(profile).sort()).toEqual(
+        [
+          'id',
+          'name',
+          'email',
+          'role',
+          'status',
+          'oidcLinked',
+          'allowOidcLink',
+          'lastLoginAt',
+          'createdAt',
+          'updatedAt',
+        ].sort(),
+      );
+    });
+
+    it('SSO 未連携の利用者は oidcLinked=false と allowOidcLink の実値を返すこと', async () => {
+      mockUsersService.findProfileById.mockResolvedValue(
+        toUserResponse(makeUserEntity({ oidcSub: null, allowOidcLink: true, lastLoginAt: null })),
+      );
+
+      const profile = await service.getProfile('user-uuid-1');
+
+      expect(profile.oidcLinked).toBe(false);
+      expect(profile.allowOidcLink).toBe(true);
+      expect(profile.lastLoginAt).toBeNull();
+    });
+
+    it('SSO 連携済みの利用者は oidcLinked=true を返し、oidcSub の生値は出さないこと', async () => {
+      mockUsersService.findProfileById.mockResolvedValue(
+        toUserResponse(makeUserEntity({ oidcSub: 'rete-account-uuid', allowOidcLink: false })),
+      );
+
+      const profile = await service.getProfile('user-uuid-1');
+
+      expect(profile.oidcLinked).toBe(true);
+      expect(profile).not.toHaveProperty('oidcSub');
     });
 
     it('ユーザーが見つからない場合にUnauthorizedExceptionをスローすること', async () => {
-      mockUsersService.findById.mockResolvedValue(null);
+      mockUsersService.findProfileById.mockResolvedValue(null);
 
       await expect(service.getProfile('non-existent-id')).rejects.toThrow(UnauthorizedException);
     });

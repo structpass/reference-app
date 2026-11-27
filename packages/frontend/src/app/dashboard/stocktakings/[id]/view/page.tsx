@@ -12,6 +12,7 @@ import {
 } from '@/components/shared/edit-page-shell';
 import { FormCard } from '@/components/shared/form-card';
 import { LoadFailed } from '@/components/shared/load-failed';
+import { TransitionWarnings } from '@/components/shared/transition-warnings';
 import { DocumentViewActions } from '@/components/shared/detail-page-actions';
 import { FeatureGuard } from '@/components/shared/feature-guard';
 
@@ -64,6 +65,7 @@ function ViewStocktakingPageBody() {
         />
       }
     >
+      <TransitionWarnings storageKey={`/stocktakings/${doc.id}`} />
       <FormCard>
         <StocktakingForm mode="view" document={doc} hideActions />
       </FormCard>

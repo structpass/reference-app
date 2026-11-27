@@ -69,17 +69,39 @@ export class ShipmentsRepository {
     });
   }
 
-  // Entity 保持: 呼び出し側の $transaction 内で対象伝票行を FOR UPDATE し、ロック後の
-  // 最新 status と明細を返す。Service はこの固定値だけで認可・遷移を判定する。
+  // Entity 保持: 呼び出し側の $transaction 内で対象伝票行を FOR UPDATE する（d1523）。
   // 文書ロックを先に取ることで、同一伝票の並行 confirm が直列化される（在庫更新の
   // productId 昇順ロックより前に取るため、文書ロック→在庫ロックの順序が一貫する）。
-  async lockByIdWithLinesInTx(tx: Prisma.TransactionClient, id: number) {
+  private async lockForUpdate(tx: Prisma.TransactionClient, id: number) {
     await tx.$queryRaw`
       SELECT "id" FROM "shipments"
       WHERE "id" = ${id} AND "deleted_at" IS NULL
       FOR UPDATE
     `;
-    return tx.shipment.findFirst({ where: { id, ...notDeleted }, include: { lines: true } });
+  }
+
+  // Entity 保持: ロック後の最新 status と明細を返す。Service はこの固定値だけで認可・遷移を
+  // 判定する。商品は載せない（更新・削除・出荷では使わない・d1523）。
+  async lockByIdWithLinesInTx(tx: Prisma.TransactionClient, id: number) {
+    await this.lockForUpdate(tx, id);
+    return tx.shipment.findFirst({
+      where: { id, ...notDeleted },
+      include: { lines: true },
+    });
+  }
+
+  // Entity 保持: 確定（confirm）用。明細に商品の名前・コード・単位も載せる。在庫不足の警告を
+  // **人が読める形**で返すため（商品 ID だけでは、どの商品が足りないのか画面で分からない・d1477）。
+  async lockByIdWithProductInTx(tx: Prisma.TransactionClient, id: number) {
+    await this.lockForUpdate(tx, id);
+    return tx.shipment.findFirst({
+      where: { id, ...notDeleted },
+      include: {
+        lines: {
+          include: { product: { select: { id: true, name: true, code: true, unit: true } } },
+        },
+      },
+    });
   }
 
   async findByIdWithRelations(id: number): Promise<ShipmentWithRelationsResponseDto | null> {

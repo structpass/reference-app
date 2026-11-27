@@ -24,6 +24,7 @@ import {
   type PermissionRoleRow,
 } from '@/features/permissions/lib/use-permission-matrix';
 import { buildLogicalFeatures } from '@/features/permissions/lib/feature-list';
+import { resetObjectTypeCatalogShare } from '@/features/custom-ledger/lib/api';
 
 describe('buildMatrix', () => {
   it('全機能×全ロールを初期化し SYS_ADMIN のみ全 ON にすること', () => {
@@ -146,6 +147,9 @@ describe('SYS_ADMIN_ONLY_FEATURES — 集合の一致（v2-274）', () => {
 describe('usePermissionMatrix', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // d1418: catalog の同時取得の共有は module の状態。前の試験が作った「返らない取得」を
+    // 持ち越すと、この試験が全部待ち続ける（10 秒で時間切れ）。
+    resetObjectTypeCatalogShare();
   });
 
   it('初期化時にローディング状態であること', () => {

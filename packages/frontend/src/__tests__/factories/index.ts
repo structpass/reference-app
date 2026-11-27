@@ -24,8 +24,3 @@ export { makeShipment, makeShipmentLine } from './shipment.factory';
 export { makeStocktaking, makeStocktakingItem } from './stocktaking.factory';
 export { makeGroup } from './group.factory';
 export { makeSystemSetting } from './system-setting.factory';
-export {
-  makeAnnouncement,
-  makeAnnouncementListItem,
-  makeAnnouncementAttachment,
-} from './announcement.factory';

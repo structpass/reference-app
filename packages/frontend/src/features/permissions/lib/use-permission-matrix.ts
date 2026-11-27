@@ -110,7 +110,8 @@ export function usePermissionMatrix() {
       // 権限行とcatalogを同じ世代で確定する。片方だけ古い状態で描画・保存しない。
       const [permissionsResponse, objectTypes] = await Promise.all([
         apiClient.get('/permissions/roles'),
-        fetchObjectTypesStrict(),
+        // 権限の再読み込みは「取り直す」ことが要件（古い往復に相乗りさせない・d1418）。
+        fetchObjectTypesStrict({ fresh: true }),
       ]);
       const rows = permissionsResponse.data.data;
       if (!Array.isArray(rows)) {

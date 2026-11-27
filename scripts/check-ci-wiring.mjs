@@ -28,6 +28,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { parseNeeds } from './workflow-needs.mjs';
 import { fileURLToPath } from 'node:url';
 import { stopIfPublicationSnapshot } from './publication-snapshot.mjs';
 
@@ -131,16 +132,7 @@ if (integration === null) {
 //    実行されているだけでは足りない（赤いまま配布できては配線として効いていない）。
 const deploy = jobBody('deploy');
 if (deploy !== null) {
-  const m = /^\s{4}needs:\s*(.+)$/m.exec(executedSurface(deploy));
-  const needs =
-    m === null
-      ? []
-      : m[1]
-          .trim()
-          .replace(/^\[|\]$/g, '')
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean);
+  const needs = parseNeeds(executedSurface(deploy));
   if (!needs.includes('integration')) {
     problems.push(
       `${WORKFLOW} の deploy の needs に integration が無い（統合テストが赤くても配布される）`,
@@ -169,9 +161,10 @@ const FORMAT_CHECK = 'format:check';
 // 構造検査も CI で走り続けること（この検査が呼ばれているかを誰も見ていなかった。d608 の再確認）。
 const STRUCTURE_CHECK = 'check-workflow-structure.mjs';
 // 移行履歴の検査（d870）は DB が要るため CI では流せない（流すと「記録を読めない」で赤くなる）。
-// 代わりに、この回の門は migration-files ジョブの prisma validate（移行ファイルの構文・順序・
-// 効果の重なり）と test:migration-history（判定と整えの下見の回帰）が持つ。CI に流せると偽って
-// 配線したままにするより、DB を使わずに流せる門で守る。
+// CI 側の門は migration-files ジョブの prisma validate（スキーマの妥当性）と test:migration-history
+// （判定と整えの下見の回帰）で、移行ファイルの中身や checksum の食い違いは見ていない（DB を持つ
+// 環境で check:migration-history を流して見る）。CI に流せると偽って配線したままにするより、
+// DB を使わずに流せる門で守る。
 const DB_BOUND_CHECKS = new Set(['check:migration-history', 'check:migration-preconditions']);
 // DB を使わずに CI で流せる回帰は、流し続けることをここで縛る。
 const MIGRATION_REGRESSION = 'test:migration-history';
@@ -209,6 +202,58 @@ for (const name of checks) {
   if (!ciCalls.has(name)) {
     problems.push(`${ROOT_PKG} の ${name} が CI で走っていない（手で叩く時しか効かない）`);
   }
+}
+// 依存の監査ゲート（d1538）。high 以上と prod 依存の moderate は配備前に止め、全依存の moderate は
+// 報告だけ残す。段は実行面（コメント・引用符の中を除く）で切り出し、echo への置き換え・
+// `|| true` などの握り潰し・`if:` による無効化・式による continue-on-error も見る。
+const auditJob = jobBody('test') ?? '';
+const auditSurface = executedSurface(auditJob);
+const stepBlockOf = (needle) => {
+  const lines = auditSurface.split(/\r?\n/);
+  const at = lines.findIndex((line) => line.includes(needle));
+  if (at < 0) return null;
+  let start = at;
+  while (start > 0 && !/^\s{6}-\s/.test(lines[start])) start -= 1;
+  let end = start + 1;
+  while (end < lines.length && !/^\s{6}-\s/.test(lines[end])) end += 1;
+  return lines.slice(start, end).join('\n');
+};
+// 段が「失敗しても止まらない」形になっていないか（握り潰し・無効化・式による継続）。
+const disablesFailure = (block) =>
+  /\|\|/.test(block) ||
+  /;\s*(?:true|:)\s*$/.test(block) ||
+  /continue-on-error:\s*(?!false\b)\S/.test(block) ||
+  /^\s+if:\s*(?:false|\$\{\{\s*false)/m.test(block);
+const blockingSteps = [
+  ['pnpm audit --audit-level=high', 'high 以上の監査'],
+  ['pnpm audit --prod --audit-level=moderate', 'prod 依存の moderate 監査'],
+];
+for (const [command, label] of blockingSteps) {
+  const block = stepBlockOf(command);
+  if (block === null) {
+    problems.push(
+      `${WORKFLOW} の test ジョブに ${label}（\`${command}\`）が無い（配備前の門が外れている）`,
+    );
+    continue;
+  }
+  if (disablesFailure(block)) {
+    problems.push(
+      `${WORKFLOW} の ${label}が失敗しても止まらない形になっている（配備前に止まらない）`,
+    );
+  }
+}
+const reportStep = stepBlockOf('run: pnpm audit --audit-level=moderate');
+if (reportStep === null) {
+  problems.push(`${WORKFLOW} の test ジョブに全依存の moderate 監査が無い（勧告に気づけない）`);
+} else if (!/continue-on-error:\s*true\s*$/m.test(reportStep) || /\|\|/.test(reportStep)) {
+  problems.push(
+    `${WORKFLOW} の全依存の moderate 監査が報告だけになっていない（開発側の moderate で配備が止まる）`,
+  );
+}
+if (/^\s{4}continue-on-error:\s*(?!false\b)\S/m.test(auditJob)) {
+  problems.push(
+    `${WORKFLOW} の test ジョブ全体が continue-on-error になっている（どの門も止まらない）`,
+  );
 }
 if (!ciCalls.has(CI_SELF)) {
   problems.push(`${WORKFLOW} が ${CI_SELF} を走らせていない（この配線検査自身が効かない）`);
@@ -450,13 +495,7 @@ const PUBLIC_CANDIDATE_JOBS = {
 
 /** ジョブ本体の `needs:`（インライン形式と複数行のリスト形式の両方）を配列にする。 */
 function needsOf(jobText) {
-  const match = /^\s{4}needs:\s*(\[[\s\S]*?\]|[^\n]+)/m.exec(executedSurface(jobText));
-  if (match === null) return [];
-  return match[1]
-    .replace(/[[\]]/g, '')
-    .split(/[,\s]+/)
-    .map((name) => name.trim())
-    .filter(Boolean);
+  return parseNeeds(executedSurface(jobText));
 }
 
 for (const [name, spec] of Object.entries(PUBLIC_CANDIDATE_JOBS)) {

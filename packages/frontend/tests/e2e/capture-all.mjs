@@ -2,7 +2,7 @@
 // 発火条件・使い方・他検証手段との切り分けは ./README.md 参照。
 //
 // auth 経路: ./lib/auth-helpers.mjs (OIDC storageState) を共有。
-// scenario 部分は announcements 検証用のサンプル。他ページに流用する時はこのファイルを
+// scenario 部分はサンプル（ロールごとに 1 ページ撮る）。他ページに流用する時はこのファイルを
 // コピーして scenarios だけ書き換える運用を想定。
 
 import { mkdirSync } from 'node:fs';

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useDocumentPage } from '@/hooks/use-document-page';
+import { takeTransitionWarnings as takeStashed } from '@/lib/transition-warnings';
 
 vi.mock('@/lib/api-client', () => ({
   default: {
@@ -96,6 +97,63 @@ describe('useDocumentPage', () => {
       });
 
       expect(apiClient.put).toHaveBeenCalledWith('/shipments/1/ship');
+    });
+  });
+  describe('応答の警告（d1477）', () => {
+    it('確定の応答に warnings があれば、遷移先の画面へ渡す（トーストにも触れる）', async () => {
+      vi.mocked(apiClient.put).mockResolvedValue({
+        data: {
+          success: true,
+          data: { id: 1, status: 'CONFIRMED' },
+          warnings: ['商品 3: 在庫不足 (現在庫: 1, 出荷数: 5)'],
+        },
+      });
+
+      const { result } = renderHook(() =>
+        useDocumentPage({ basePath: '/shipments', entityName: '出荷' }),
+      );
+
+      let success = false;
+      await act(async () => {
+        success = await result.current.confirmDocument(1);
+      });
+
+      expect(success).toBe(true);
+      // 再読み込みをまたいで出すため、画面側が読む場所へ置かれている。
+      expect(takeStashed('/shipments/1')).toEqual(['商品 3: 在庫不足 (現在庫: 1, 出荷数: 5)']);
+      // 警告がある時は、素の「確定しました」だけで終わらせない。
+      expect(toast.success).toHaveBeenCalledWith('出荷を確定しました（確認が必要な点があります）');
+    });
+
+    it('warnings が無ければ素の完了メッセージで、置き場には何も残さない', async () => {
+      vi.mocked(apiClient.put).mockResolvedValue({ data: { success: true, data: {} } });
+
+      const { result } = renderHook(() =>
+        useDocumentPage({ basePath: '/shipments', entityName: '出荷' }),
+      );
+
+      await act(async () => {
+        await result.current.confirmDocument(1);
+      });
+
+      expect(toast.success).toHaveBeenCalledWith('出荷を確定しました');
+      expect(takeStashed('/shipments/1')).toEqual([]);
+    });
+
+    it('warnings の形が壊れていても落ちない（文字列だけ拾う）', async () => {
+      vi.mocked(apiClient.put).mockResolvedValue({
+        data: { success: true, data: {}, warnings: ['在庫不足', 42, '', null] },
+      });
+
+      const { result } = renderHook(() =>
+        useDocumentPage({ basePath: '/shipments', entityName: '出荷' }),
+      );
+
+      await act(async () => {
+        await result.current.confirmDocument(1);
+      });
+
+      expect(takeStashed('/shipments/1')).toEqual(['在庫不足']);
     });
   });
 });

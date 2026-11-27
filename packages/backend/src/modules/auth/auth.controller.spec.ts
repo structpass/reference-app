@@ -191,12 +191,16 @@ describe('AuthController', () => {
 
   describe('getProfile (me)', () => {
     it('ユーザープロフィールを返すこと', async () => {
+      // 応答の形は service が返す `UserResponseDto`（利用者の作成・更新と同じ 10 項目）。
       const profile = {
         id: 'user-1',
         name: 'testuser',
         email: 'test@example.com',
         role: 'OF_USER',
         status: ActiveStatus.ACTIVE,
+        oidcLinked: false,
+        allowOidcLink: false,
+        lastLoginAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       };

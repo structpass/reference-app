@@ -13,9 +13,13 @@ import { OptionalNotNull } from '../../../common/decorators';
 import { CreateShipmentLineDto } from './create-shipment.dto';
 
 export class UpdateShipmentDto {
-  @ApiPropertyOptional({ description: '出荷日', example: '2026-03-16' })
+  @ApiPropertyOptional({
+    description: '出荷日（null は不可。省略は変更しない）',
+    nullable: false,
+    example: '2026-03-16',
+  })
+  @OptionalNotNull()
   @IsString()
-  @IsOptional()
   shipmentDate?: string;
 
   @ApiPropertyOptional({ description: '倉庫ID' })

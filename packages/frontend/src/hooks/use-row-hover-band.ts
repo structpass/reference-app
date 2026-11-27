@@ -18,7 +18,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
  * - コンテナ末尾に装飾専用の帯要素（.sp-row-hoverband・aria-hidden）を bandStyle が
  *   非 null の時だけ描く。行側には .sp-row-pillable を付け z-index を確保する
  *   （テーブルでは [data-list-compact] tbody td の z-index 規則が同役割）。
- * - rowSelector は帯対象行の CSS セレクタ（例: 'li.sp-row-pillable'）。帯要素自身が
+ * - rowSelector は帯対象行の CSS セレクタ（例: 'tr.sp-row-pillable'）。帯要素自身が
  *   マッチしないセレクタにすること（pointer-events:none のため通常は問題にならない）。
  * - axis='horizontal'（タブ列など）は width/left 方向で測位し、height/top は呼び出し側の
  *   CSS で固定する（bandStyle は width+transform のみを返す）。

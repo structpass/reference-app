@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { isValidObjectTypeKey, type FeatureId, type PermissionAction } from '@struct-pass/shared';
+import { LoadFailed } from '@/components/shared/load-failed';
 import { fetchObjectTypesStrict } from '@/features/custom-ledger/lib/api';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useObjectTypePermission } from '@/hooks/use-object-type-permission';
@@ -83,11 +84,20 @@ interface ObjectTypeFeatureGuardProps {
   children: ReactNode;
 }
 
-type ResolvedObjectType = { key: string; isPreset: boolean };
+interface ResolvedObjectType {
+  key: string;
+  isPreset: boolean;
+}
 
 /**
+ * 自由定義台帳（ObjectType）の画面用のガード。
+ *
  * ObjectTypeのcatalog解決とpermission判定を、ページ本体のmountより前に行うguard。
  * 非presetは動的ID、presetは従来の静的object-types権限を使う。
+ *
+ * d1472: catalog の取得に**失敗**した時は、黙って /dashboard へ戻さない。読み取りの失敗は
+ * 「その台帳が無い（拒否）」とは別で、戻すと画面には何も出ず、再試行の導線も無くなる。
+ * 失敗はその場に失敗表示（再試行つき）を出し、拒否（catalog に無い・権限なし）だけを戻す。
  */
 export function ObjectTypeFeatureGuard({
   keyParam,
@@ -101,6 +111,11 @@ export function ObjectTypeFeatureGuard({
     'loading',
   );
   const [resolvedType, setResolvedType] = useState<ResolvedObjectType | null>(null);
+  // 再試行のたびに catalog を取り直す（d1472）。
+  const [reloadVersion, setReloadVersion] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  // effect の中から「今は再試行」を読むための写し（state を依存に入れると effect が余計に走る）。
+  const retryingRef = useRef(false);
   const currentType = resolvedType?.key === keyParam ? resolvedType : null;
   const objectTypePermission = useObjectTypePermission(keyParam, currentType?.isPreset ?? false);
 
@@ -113,14 +128,16 @@ export function ObjectTypeFeatureGuard({
           ? objectTypePermission.canUpdate()
           : objectTypePermission.canDelete();
   const resolved = catalogState === 'ready' && currentType !== null;
-  const shouldRedirect =
-    loaded &&
-    (error || catalogState === 'denied' || catalogState === 'error' || (resolved && !permitted));
+  // 取得失敗（catalogState === 'error'）は戻さない。画面に失敗表示を出す（d1472）。
+  const shouldRedirect = loaded && (error || catalogState === 'denied' || (resolved && !permitted));
   const ready = loaded && !error && resolved && permitted;
 
   useEffect(() => {
     let active = true;
-    setCatalogState('loading');
+    // 再試行の時は失敗表示を残す（loading へ倒すと、取得が返るまで画面が空になる・d1472）。
+    if (!retryingRef.current) {
+      setCatalogState('loading');
+    }
     setResolvedType(null);
     if (!isValidObjectTypeKey(keyParam)) {
       setCatalogState('denied');
@@ -129,7 +146,8 @@ export function ObjectTypeFeatureGuard({
       };
     }
 
-    void fetchObjectTypesStrict()
+    // 再試行は共有に相乗りさせず取り直す（api.ts の規約・d1472）。
+    void fetchObjectTypesStrict({ fresh: reloadVersion > 0 })
       .then((types) => {
         if (!active) return;
         const match = types.find(
@@ -149,17 +167,35 @@ export function ObjectTypeFeatureGuard({
       .catch(() => {
         if (!active) return;
         setCatalogState('error');
+      })
+      .finally(() => {
+        if (!active) return;
+        retryingRef.current = false;
+        setRetrying(false);
       });
 
     return () => {
       active = false;
     };
-  }, [keyParam]);
+  }, [keyParam, reloadVersion]);
 
   useEffect(() => {
     if (shouldRedirect) router.replace(fallbackPath);
   }, [fallbackPath, router, shouldRedirect]);
 
+  const retryCatalog = useCallback(() => {
+    retryingRef.current = true;
+    setRetrying(true);
+    setReloadVersion((version) => version + 1);
+  }, []);
+
+  if (catalogState === 'error' && loaded && !error) {
+    // 再試行中は失敗表示を残したまま「読み込み直しています…」を出す（押せたか・取り直して
+    // いるかが分かるようにする・d1472）。catalogState は loading へ倒さず、要求中の印で表す。
+    return (
+      <LoadFailed message="台帳の読み込みに失敗しました。" onRetry={retryCatalog} busy={retrying} />
+    );
+  }
   if (!ready) return null;
   return <>{children}</>;
 }

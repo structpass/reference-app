@@ -50,6 +50,7 @@ function CustomLedgerPageBody({ keyParam }: { keyParam: string }) {
     loading,
     initialized,
     loadError,
+    loadErrorRateLimited,
     pagination,
     res,
     retryLoad,
@@ -144,6 +145,7 @@ function CustomLedgerPageBody({ keyParam }: { keyParam: string }) {
           initialized={initialized}
           loading={loading}
           loadError={loadError}
+          loadErrorRateLimited={loadErrorRateLimited}
           onRetry={retryLoad}
           meta={meta}
           onPageChange={pagination.setPage}

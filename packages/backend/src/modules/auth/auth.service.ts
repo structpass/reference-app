@@ -44,19 +44,15 @@ export class AuthService {
   }
 
   async getProfile(userId: string): Promise<UserProfileResponseDto> {
-    const user = await this.usersService.findById(userId);
-    if (!user) {
+    // 応答の形は利用者の作成・更新（`POST /users`・`PUT /users/:id`）が返す `UserResponseDto` に揃える。
+    // ここで項目を手で数え直すと、片方だけに項目が増えた時に「型は約束するが応答に無い」状態を
+    // 作れてしまう（実測: oidcLinked / allowOidcLink / lastLoginAt が欠け、画面が undefined を
+    // 静かに読んでいた）。写像は利用者モジュールの mapper 1 か所に任せる（規約 §1 DTO 境界）。
+    const profile = await this.usersService.findProfileById(userId);
+    if (!profile) {
       throw new UnauthorizedException('User not found');
     }
 
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      status: user.status,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
-    };
+    return profile;
   }
 }

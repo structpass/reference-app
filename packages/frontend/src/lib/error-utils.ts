@@ -18,3 +18,14 @@ export function isNotFoundError(err: unknown): boolean {
   const status = (err as { response?: { status?: number } })?.response?.status;
   return status === 404;
 }
+
+/**
+ * 「混んでいて断られた」応答（HTTP 429）か（d1519）。
+ *
+ * 429 は待てば直る失敗で、500 や通信断とは案内が違う。時刻の目印ではなく、
+ * **その失敗自身の応答**で見分ける（429 の直後に起きた別の失敗まで混雑として扱わない）。
+ */
+export function isRateLimitError(err: unknown): boolean {
+  const status = (err as { response?: { status?: number } })?.response?.status;
+  return status === 429;
+}

@@ -760,7 +760,7 @@ nextjs-portal {
 [data-list-compact] tbody tr:nth-child(even) {
   background: var(--sp-row-stripe) !important;
 }
-/* hover 帯 5 クラス（sp-row/sidebar/nav/tabs/markdown-tabs・ref-0039）共通プロパティ集約:
+/* hover 帯 4 クラス（sp-row/sidebar/nav/tabs・ref-0039）共通プロパティ集約:
  * いずれも「絶対配置の単一帯要素を測位して transform で滑らせる」同一方式（測位は
  * hooks/use-row-hover-band.ts 系）。position/top/left/pointer-events/z-index と
  * transition（transform+width+height を全列挙・変化しないプロパティは no-op）を共有し、
@@ -769,8 +769,7 @@ nextjs-portal {
 .sp-row-hoverband,
 .sidebar-hoverband,
 .nav-hoverband,
-.tabs-hoverband,
-.markdown-tabs-hoverband {
+.tabs-hoverband {
   position: absolute;
   top: 0;
   left: 0;
@@ -795,25 +794,23 @@ nextjs-portal {
   left: 6px;
   right: 6px;
 }
-/* 横系（nav/tabs/markdown-tabs）: 静的 height を持ち、初期 transform を明示する
+/* 横系（nav/tabs）: 静的 height を持ち、初期 transform を明示する
  * （JS は width/transform を inline style で上書きする）。 */
 .nav-hoverband,
-.tabs-hoverband,
-.markdown-tabs-hoverband {
+.tabs-hoverband {
   transform: translate3d(0, 0, 0);
 }
-/* 背景色: 4クラス共通で黒5%、sidebar のみ黒14%（.sidebar-glass 上部の白地で 5% が
+/* 背景色: 3クラス共通で黒5%、sidebar のみ黒14%（.sidebar-glass 上部の白地で 5% が
  * 沈み視認困難だったための引き上げ・ref-0036 実機検証）。
  * reference のサイドバーテーマ濃色トークン（旧 --sidebar-hover・ref-0039 で削除）は参照せず、
  * 全帯で rete と同じ値を直接書く（ref-0035 .nav-hoverband と同判断・同値）。 */
 .sp-row-hoverband,
 .nav-hoverband,
-.tabs-hoverband,
-.markdown-tabs-hoverband {
+.tabs-hoverband {
   background-color: hsl(222 47% 11% / 0.05);
 }
 /* 帯（DOM 末尾の絶対配置要素）より行コンテンツを前面へ。行の背景/罫線は帯の下に沈む。
- * li ベースの一覧（掲示板等）の行に付与。テーブル行は上記 [data-list-compact] tbody td が同役割。 */
+ * tr ベースの表の行に付与。td 自体を上げる方式は上記 [data-list-compact] tbody td が同役割。 */
 .sp-row-pillable > * {
   position: relative;
   z-index: 1;
@@ -981,10 +978,6 @@ nextjs-portal {
 .tabs-hoverband {
   height: 100%;
   border-radius: calc(var(--radius) - 4px);
-}
-/* markdown-tabs.tsx TabButton 用 hover 帯（rete cmn-0129 追随・下線型のため角丸なし）。 */
-.markdown-tabs-hoverband {
-  height: 100%;
 }
 /* アイコン⇄ラベル gap 4px = mdl-0024 icon 正本 */
 .tab-link {

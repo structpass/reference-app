@@ -59,8 +59,8 @@ export function buildCsp(nonce: string): string {
   //   window.__nonce__ は app/layout.tsx が nonce 付き inline script で設定する。
   //   Next.js が配信する CSS は _next/static/css/*.css の <link rel=stylesheet> で、'self' に一致する。
   //   写し元 rete が配線している react-colorful / Tiptap には reference は依存していない。
-  // - style-src-attr: style 属性（自前 6 ファイル 10 箇所に加え、@dnd-kit の drag transform や
-  //   react-hot-toast の toastOptions.style が実行時に生成する分）は 'unsafe-inline' のまま（本番）。
+  // - style-src-attr: style 属性（自前 5 ファイル 9 箇所に加え、react-hot-toast の
+  //   toastOptions.style が実行時に生成する分）は 'unsafe-inline' のまま（本番）。
   //   対応前ブラウザ（Safari 15.4 未満・Firefox 108 未満等）は style-src-attr 未対応で
   //   style-src 側へフォールバックするが、本番の style-src は 'self' + nonce のため、その帯では
   //   動的な style 属性が遮断されうる（実機未検証。既知のトレードオフとして結果に明記する）。
